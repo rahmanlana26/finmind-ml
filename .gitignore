@@ -1,0 +1,58 @@
+# ============================================================
+# FinMind ML - .gitignore
+# ============================================================
+
+# Virtual environment
+.venv/
+venv/
+env/
+
+# Cache dan artefak Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# Variabel lingkungan dan data rahasia
+.env
+.env.*
+!.env.example
+
+# Pengaturan IDE dan sistem operasi
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Pengujian dan cakupan kode
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Dataset mentah dan sementara (bersifat pribadi / dapat dibuat ulang)
+data/raw/*.csv
+data/interim/*.csv
+
+# Artefak model (berukuran besar, dapat dibuat ulang dari proses training)
+models/**/*.joblib
+models/**/*.pkl
+
+# Output yang dihasilkan otomatis
+outputs/figures/**/*.png
+outputs/figures/**/*.jpg
+outputs/figures/**/*.jpeg
+outputs/figures/**/*.svg
+outputs/metrics/**/*.csv
+outputs/logs/*.log
+
