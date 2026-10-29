@@ -32,7 +32,8 @@ findmind-ml/
 │   │   └── 01_expenses_eda.ipynb
 │   ├── 02_preprocessing/
 │   │   ├── 01_validate_expenses_dataset.ipynb
-│   │   └── 02_prepare_expenses_clustering_data.ipynb
+│   │   ├── 02_prepare_expenses_clustering_data.ipynb
+│   │   └── 03_prepare_daily_features.ipynb
 │   └── 03_clustering/
 │       └── 02_expenses_kmeans_experiments.ipynb
 ├── outputs/
@@ -44,10 +45,15 @@ findmind-ml/
 └── README.md
 ```
 
-Proyek ini bekerja pada satu jalur data saja: `data/raw/expenses.csv`. Folder
-`data/processed/` dan `outputs/` masih kosong karena seluruh isinya dibentuk
-ulang oleh notebook, bukan disimpan sebagai sumber. Urutan notebook mengikuti
-tahap: eksplorasi, validasi, pembentukan fitur, lalu eksperimen clustering.
+Proyek ini bekerja pada satu jalur data saja: `data/raw/expenses.csv`. Isi
+`data/processed/` dan `outputs/` dibentuk ulang oleh notebook, bukan disimpan
+sebagai sumber, sehingga dapat dihapus kapan pun tanpa kehilangan data. Urutan
+notebook mengikuti tahap: eksplorasi, validasi, pembentukan fitur, lalu
+eksperimen clustering.
+
+Notebook preprocessing menghasilkan dua butir agregasi dari sumber yang sama:
+fitur **bulanan** (30 baris) untuk eksperimen clustering, dan pengeluaran
+**harian** (920 baris) untuk pemodelan pengeluaran harian.
 
 ## Alur Kerja
 
@@ -58,7 +64,9 @@ tahap: eksplorasi, validasi, pembentukan fitur, lalu eksperimen clustering.
    kualitas dan kelayakan data.
 4. `notebooks/02_preprocessing/02_prepare_expenses_clustering_data.ipynb`
    membentuk matriks fitur bulanan ke `data/processed/`.
-5. `notebooks/03_clustering/02_expenses_kmeans_experiments.ipynb` menjalankan
+5. `notebooks/02_preprocessing/03_prepare_daily_features.ipynb` mengagregasi
+   transaksi menjadi pengeluaran harian per mahasiswa ke `data/processed/`.
+6. `notebooks/03_clustering/02_expenses_kmeans_experiments.ipynb` menjalankan
    dan mengevaluasi K-Means, dengan hasil di `outputs/`.
 
 ## Prasyarat
@@ -185,14 +193,17 @@ clustering:
 jupyter nbconvert --to notebook --execute --inplace notebooks/01_exploration/01_expenses_eda.ipynb
 jupyter nbconvert --to notebook --execute --inplace notebooks/02_preprocessing/01_validate_expenses_dataset.ipynb
 jupyter nbconvert --to notebook --execute --inplace notebooks/02_preprocessing/02_prepare_expenses_clustering_data.ipynb
+jupyter nbconvert --to notebook --execute --inplace notebooks/02_preprocessing/03_prepare_daily_features.ipynb
 jupyter nbconvert --to notebook --execute --inplace notebooks/03_clustering/02_expenses_kmeans_experiments.ipynb
 ```
 
 Notebook clustering bergantung pada `data/processed/expenses_monthly_features.csv`
 sehingga notebook `02_prepare_expenses_clustering_data.ipynb` harus dijalankan
-lebih dulu. Seluruh notebook memakai `find_project_root()` untuk menemukan folder
-proyek, jadi dapat dijalankan dari direktori mana pun selama `data/raw/expenses.csv`
-tersedia.
+lebih dulu. Notebook `03_prepare_daily_features.ipynb` berdiri sendiri: hanya
+membaca `data/raw/expenses.csv` dan menghasilkan
+`data/processed/expenses_daily_aggregated.csv`. Seluruh notebook memakai
+`find_project_root()` untuk menemukan folder proyek, jadi dapat dijalankan dari
+direktori mana pun selama `data/raw/expenses.csv` tersedia.
 
 ## Kebijakan .gitignore
 
@@ -200,6 +211,8 @@ tersedia.
 - Cache Python dan checkpoint notebook diabaikan.
 - `.env` diabaikan karena dapat memuat konfigurasi rahasia.
 - Dataset mentah `data/raw/*.csv` diabaikan karena bersifat pribadi.
+- Hasil olahan `data/processed/*.csv` diabaikan karena dibentuk ulang oleh
+  notebook dari `data/raw/expenses.csv`.
 - Gambar dan metrik di `outputs/` diabaikan karena dihasilkan otomatis oleh
   notebook; laporan di `outputs/reports/` tetap dapat di-commit bila perlu
   dibagikan.
@@ -213,6 +226,7 @@ tersedia.
 - [x] Eksplorasi data `expenses.csv` (`01_expenses_eda.ipynb`).
 - [x] Validasi dataset transaksi (`01_validate_expenses_dataset.ipynb`).
 - [x] Pembentukan matriks fitur bulanan (`02_prepare_expenses_clustering_data.ipynb`).
+- [x] Pembentukan pengeluaran harian per mahasiswa (`03_prepare_daily_features.ipynb`).
 - [x] Eksperimen dan evaluasi K-Means (`02_expenses_kmeans_experiments.ipynb`).
 - [ ] Konfigurasi final model.
 - [ ] Model prediksi 15 hari.
