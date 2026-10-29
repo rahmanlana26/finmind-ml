@@ -22,53 +22,44 @@ maupun model yang dilatih; fokusnya adalah memastikan lingkungan siap digunakan.
 
 ```text
 findmind-ml/
-├── .venv/                     # Virtual environment (lokal, tidak di-commit)
-├── configs/                   # Konfigurasi dataset, algoritma, fitur, kategori
+├── .venv/                                 # Virtual environment (lokal, tidak di-commit)
 ├── data/
-│   ├── raw/                   # Dataset mentah
-│   ├── interim/               # Data hasil pembersihan sementara
-│   └── processed/             # Data siap training
-├── models/
-│   ├── clustering/            # Model K-Means dan scaler
-│   ├── prediction/            # Model prediksi dan preprocessor
-│   └── preprocessing/         # Objek preprocessing bersama
-├── notebooks/                 # Eksperimen Jupyter Notebook per tahap
+│   ├── raw/
+│   │   └── expenses.csv                   # Dataset transaksi (satu-satunya sumber data)
+│   └── processed/                         # Hasil olahan notebook preprocessing
+├── notebooks/
+│   ├── 01_exploration/
+│   │   └── 01_expenses_eda.ipynb
+│   ├── 02_preprocessing/
+│   │   ├── 01_validate_expenses_dataset.ipynb
+│   │   └── 02_prepare_expenses_clustering_data.ipynb
+│   └── 03_clustering/
+│       └── 02_expenses_kmeans_experiments.ipynb
 ├── outputs/
-│   ├── figures/               # Visualisasi
-│   ├── metrics/               # Metrik evaluasi
-│   ├── reports/               # Laporan
-│   └── logs/                  # Log proses training
-├── scripts/                   # Skrip otomatisasi tahapan ML
-├── src/finmind_ml/            # Kode utama yang dapat digunakan kembali
-│   ├── data/
-│   ├── preprocessing/
-│   ├── clustering/
-│   ├── prediction/
-│   ├── recommendation/
-│   ├── evaluation/
-│   └── pipeline/
-├── tests/                     # Pengujian fungsi dan proses
-├── api/                       # Backend API untuk aplikasi Flutter
-│   └── routes/
-├── .env.example               # Contoh konfigurasi environment
-├── .gitignore                 # Daftar file/folder yang tidak di-commit
-├── requirements.txt           # Daftar dependensi Python
+│   ├── figures/                           # Visualisasi
+│   ├── metrics/                           # Metrik evaluasi
+│   └── reports/                           # Laporan
+├── .gitignore                             # Daftar file/folder yang tidak di-commit
+├── requirements.txt                       # Daftar dependensi Python
 └── README.md
 ```
 
-Folder `data/`, `models/`, dan `outputs/` pada tahap ini masih berupa placeholder
-kosong. Isinya akan dihasilkan pada tahap pengolahan data dan training model.
+Proyek ini bekerja pada satu jalur data saja: `data/raw/expenses.csv`. Folder
+`data/processed/` dan `outputs/` masih kosong karena seluruh isinya dibentuk
+ulang oleh notebook, bukan disimpan sebagai sumber. Urutan notebook mengikuti
+tahap: eksplorasi, validasi, pembentukan fitur, lalu eksperimen clustering.
 
 ## Alur Kerja
 
-1. Dataset mentah ditempatkan di `data/raw/`.
-2. Kode di `src/finmind_ml/` dan skrip di `scripts/` membersihkan serta
-   menyiapkan data ke `data/interim/` dan `data/processed/`.
-3. Eksperimen dan visualisasi dilakukan melalui `notebooks/`.
-4. Proses training menghasilkan artefak model di `models/` dan hasil evaluasi
-   di `outputs/`.
-5. Setelah model siap, `api/` menyediakan layanan yang dapat diakses aplikasi
-   Flutter.
+1. Dataset mentah `expenses.csv` ditempatkan di `data/raw/`.
+2. `notebooks/01_exploration/01_expenses_eda.ipynb` memetakan pola data tanpa
+   menulis file apa pun.
+3. `notebooks/02_preprocessing/01_validate_expenses_dataset.ipynb` memeriksa
+   kualitas dan kelayakan data.
+4. `notebooks/02_preprocessing/02_prepare_expenses_clustering_data.ipynb`
+   membentuk matriks fitur bulanan ke `data/processed/`.
+5. `notebooks/03_clustering/02_expenses_kmeans_experiments.ipynb` menjalankan
+   dan mengevaluasi K-Means, dengan hasil di `outputs/`.
 
 ## Prasyarat
 
@@ -182,51 +173,47 @@ Kernel `finmind-ml` dapat didaftarkan ulang jika diperlukan:
 python -m ipykernel install --user --name finmind-ml --display-name "FinMind ML (.venv)"
 ```
 
-Terminal, notebook, dan skrip harus menggunakan interpreter yang sama agar
-library yang telah dipasang dapat ditemukan.
+Terminal dan notebook harus menggunakan interpreter yang sama agar library yang
+telah dipasang dapat ditemukan.
 
-## Menjalankan Program
+## Menjalankan Notebook
 
-Pada tahap persiapan ini, file di `scripts/`, `src/`, dan `api/` masih berupa
-placeholder kosong. Perintah berikut digunakan setelah implementasi tersedia:
-
-```powershell
-python scripts/prepare_data.py
-python scripts/train_clustering.py
-python scripts/train_prediction.py
-python scripts/evaluate_models.py
-python scripts/run_pipeline.py
-```
-
-## Konfigurasi Environment
-
-Salin `.env.example` menjadi `.env` dan sesuaikan nilainya bila diperlukan:
+Seluruh pengolahan dijalankan melalui notebook, berurutan dari eksplorasi sampai
+clustering:
 
 ```powershell
-Copy-Item .env.example .env
+jupyter nbconvert --to notebook --execute --inplace notebooks/01_exploration/01_expenses_eda.ipynb
+jupyter nbconvert --to notebook --execute --inplace notebooks/02_preprocessing/01_validate_expenses_dataset.ipynb
+jupyter nbconvert --to notebook --execute --inplace notebooks/02_preprocessing/02_prepare_expenses_clustering_data.ipynb
+jupyter nbconvert --to notebook --execute --inplace notebooks/03_clustering/02_expenses_kmeans_experiments.ipynb
 ```
 
-File `.env` tidak boleh di-commit karena dapat memuat konfigurasi rahasia.
+Notebook clustering bergantung pada `data/processed/expenses_monthly_features.csv`
+sehingga notebook `02_prepare_expenses_clustering_data.ipynb` harus dijalankan
+lebih dulu. Seluruh notebook memakai `find_project_root()` untuk menemukan folder
+proyek, jadi dapat dijalankan dari direktori mana pun selama `data/raw/expenses.csv`
+tersedia.
 
 ## Kebijakan .gitignore
 
 - `.venv/` diabaikan karena dapat dibuat ulang dari `requirements.txt`.
 - Cache Python dan checkpoint notebook diabaikan.
-- `.env` diabaikan, sedangkan `.env.example` tetap disimpan sebagai contoh.
-- Dataset mentah dan sementara di `data/raw/` serta `data/interim/` diabaikan
-  karena bersifat pribadi dan/atau dapat dibuat ulang.
-- Artefak model `*.joblib` diabaikan karena berukuran besar dan dihasilkan
-  ulang oleh proses training.
-- Gambar, metrik, dan log di `outputs/` diabaikan karena dihasilkan otomatis;
-  laporan di `outputs/reports/` tetap dapat di-commit bila perlu dibagikan.
+- `.env` diabaikan karena dapat memuat konfigurasi rahasia.
+- Dataset mentah `data/raw/*.csv` diabaikan karena bersifat pribadi.
+- Gambar dan metrik di `outputs/` diabaikan karena dihasilkan otomatis oleh
+  notebook; laporan di `outputs/reports/` tetap dapat di-commit bila perlu
+  dibagikan.
 
-## Status Tahap 1
+## Status Pengerjaan
 
 - [x] Python dan virtual environment `.venv/` tersedia.
 - [x] Seluruh library dasar berhasil dipasang dan diimpor.
 - [x] VS Code dan Jupyter diarahkan ke interpreter proyek.
 - [x] `requirements.txt`, `.gitignore`, dan `README.md` disiapkan.
-- [ ] Preprocessing dataset.
+- [x] Eksplorasi data `expenses.csv` (`01_expenses_eda.ipynb`).
+- [x] Validasi dataset transaksi (`01_validate_expenses_dataset.ipynb`).
+- [x] Pembentukan matriks fitur bulanan (`02_prepare_expenses_clustering_data.ipynb`).
+- [x] Eksperimen dan evaluasi K-Means (`02_expenses_kmeans_experiments.ipynb`).
 - [ ] Konfigurasi final model.
-- [ ] Training K-Means dan model prediksi.
+- [ ] Model prediksi 15 hari.
 
