@@ -41,10 +41,10 @@ desktop.ini
 htmlcov/
 
 # Dataset mentah (bersifat pribadi / dapat dibuat ulang)
-data/raw/*.csv
+# data/raw/*.csv
 
 # Hasil olahan notebook (dibentuk ulang dari data/raw/expenses.csv)
-data/processed/*.csv
+# data/processed/*.csv
 
 # Output yang dihasilkan otomatis
 outputs/figures/**/*.png
