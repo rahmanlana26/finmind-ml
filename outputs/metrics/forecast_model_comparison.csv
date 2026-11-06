@@ -1,0 +1,11 @@
+model_name,model_type,train_mae,train_rmse,train_wape_%,test_mae,test_rmse,test_wape_%,wape_improvement_vs_naive_%,overfitting_wape_gap_%,status
+Baseline (Naive 7-Day Sum),baseline,148.17,184.14,29.01,165.61,203.76,35.26,0.0,6.25,Baseline Pembanding
+Baseline (Global Train Mean),baseline,116.7,146.19,22.85,138.98,166.12,29.59,16.08,6.74,Baseline Pembanding
+Baseline (Student Train Mean),baseline,114.09,141.82,22.34,137.75,167.31,29.33,16.83,6.99,Baseline Pembanding
+Linear Regression,ml_candidate,103.05,125.35,20.18,135.49,167.58,28.85,18.19,8.67,Lolos Kriteria Teknis
+Ridge Regression (L2),ml_candidate,103.56,125.94,20.28,137.18,169.12,29.21,17.17,8.93,Lolos Kriteria Teknis
+Lasso Regression (L1),ml_candidate,103.64,126.14,20.29,135.78,167.58,28.91,18.01,8.62,Lolos Kriteria Teknis
+ElasticNet,ml_candidate,105.54,129.68,20.66,137.59,166.42,29.29,16.92,8.63,Lolos Kriteria Teknis
+Huber Regressor (Robust),ml_candidate,105.16,129.87,20.59,136.53,164.69,29.07,17.56,8.48,Lolos Kriteria Teknis
+Random Forest Regressor,ml_candidate,75.95,94.43,14.87,148.01,176.92,31.51,10.63,16.64,Ditolak (Overfitting Parah)
+Gradient Boosting Regressor,ml_candidate,81.85,100.76,16.03,141.19,166.78,30.06,14.75,14.03,Ditolak (Overfitting Parah)
