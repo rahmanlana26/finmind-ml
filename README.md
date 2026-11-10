@@ -228,6 +228,7 @@ direktori mana pun selama `data/raw/expenses.csv` tersedia.
 - [x] Pembentukan matriks fitur bulanan (`02_prepare_expenses_clustering_data.ipynb`).
 - [x] Pembentukan pengeluaran harian per mahasiswa (`03_prepare_daily_features.ipynb`).
 - [x] Eksperimen dan evaluasi K-Means (`02_expenses_kmeans_experiments.ipynb`).
-- [ ] Konfigurasi final model.
-- [ ] Model prediksi 15 hari.
+- [x] Pembentukan target dan dataset training forecasting (`01_build_forecast_dataset.ipynb`).
+- [x] Pelatihan, evaluasi, dan seleksi model forecasting 7-hari (`02_train_evaluate_forecaster.ipynb`).
+- [x] Konfigurasi final model dan artefak forecaster (`models/expense_forecaster.joblib`).
 
