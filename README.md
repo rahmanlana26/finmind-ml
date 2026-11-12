@@ -3,13 +3,14 @@
 Repositori ini berisi komponen Machine Learning (ML) untuk **FinMind**, aplikasi
 pengelolaan keuangan mahasiswa. Bagian ML bertanggung jawab mengolah data
 transaksi mahasiswa, melakukan analisis pola pengeluaran, membangun model
-clustering dengan K-Means, mengembangkan model prediksi kecukupan uang selama
-15 hari, serta mengevaluasi hasil model sebelum diintegrasikan dengan aplikasi
-Flutter melalui API.
+prediksi total pengeluaran **7 hari ke depan**, menyusun rekomendasi anggaran dari
+prediksi tersebut, serta mengevaluasi hasil model sebelum diintegrasikan dengan
+aplikasi Flutter melalui API.
 
-Dokumen ini menjelaskan struktur proyek dan cara menyiapkan lingkungan
-pengembangan Python. Pada tahap ini belum ada proses preprocessing, training,
-maupun model yang dilatih; fokusnya adalah memastikan lingkungan siap digunakan.
+Dokumen ini menjelaskan struktur proyek, cara menyiapkan lingkungan pengembangan
+Python, dan cara menjalankan pipeline yang sudah ada tanpa membuka notebook.
+Eksperimen clustering K-Means tetap tersedia sebagai catatan, tetapi tidak
+diproduktisasi (lihat keputusan **D2** pada [`docs/DECISIONS.md`](docs/DECISIONS.md)).
 
 ## Tujuan
 
@@ -44,21 +45,26 @@ findmind-ml/
 │   └── forecast_metadata.json             # Metadata fitur & konfigurasi inferensi
 ├── src/
 │   └── finmind_ml/
-│       ├── preprocessing.py               # Transaksi -> agregasi harian -> fitur model
-│       └── forecasting.py                 # Muat artefak + hasilkan prediksi 7 hari
+│       ├── __init__.py                      # Ekspor modul paket
+│       ├── preprocessing.py                 # Transaksi -> agregasi harian -> fitur model
+│       ├── forecasting.py                   # Muat artefak + hasilkan prediksi 7 hari
+│       └── recommendation.py                # Prediksi -> rekomendasi anggaran (proyeksi + laju 28 hari)
 ├── scripts/
-│   ├── predict_forecast.py                # Prediksi dari terminal tanpa notebook
-│   ├── verify_pipeline_parity.py          # Bukti fitur modul = fitur training
-│   └── verify_determinism.py              # Bukti hasil pipeline dapat direproduksi
+│   ├── predict_forecast.py                  # Prediksi dari terminal tanpa notebook
+│   ├── recommend.py                         # Rekomendasi anggaran 7 hari (keluaran JSON)
+│   ├── verify_pipeline_parity.py            # Bukti fitur modul = fitur training
+│   ├── verify_recommendation_parity.py      # Bukti rekomendasi = prediksi (tanpa angka baru)
+│   └── verify_determinism.py                # Bukti hasil pipeline dapat direproduksi
 ├── docs/
-│   └── HANDOVER.md                        # Serah terima: status, batasan, langkah lanjut
+│   ├── DECISIONS.md                         # Keputusan D0-D4 yang sudah diambil + yang masih terbuka
+│   └── HANDOVER.md                          # Serah terima: status, batasan, langkah lanjut
 ├── outputs/
-│   ├── figures/                           # Visualisasi
-│   ├── metrics/                           # Metrik evaluasi
-│   └── reports/                           # Laporan
-├── .gitignore                             # Daftar file/folder yang tidak di-commit
-├── build_forecasting_notebook.py           # Generator notebook 04_forecasting/02
-├── requirements.txt                       # Daftar dependensi Python
+│   ├── figures/                             # Visualisasi
+│   ├── metrics/                             # Metrik evaluasi + contoh keluaran inferensi/rekomendasi
+│   └── reports/                             # Laporan
+├── .gitignore                               # Daftar file/folder yang tidak di-commit
+├── build_forecasting_notebook.py            # Generator notebook 04_forecasting/02
+├── requirements.txt                         # Daftar dependensi Python
 └── README.md
 ```
 
@@ -251,6 +257,7 @@ Kode keluar skrip: `0` berhasil, `1` kesalahan lain (artefak/metadata hilang),
 | --- | --- |
 | `finmind_ml.preprocessing` | Validasi transaksi, agregasi harian, fitur histori, dataset training, fitur inferensi |
 | `finmind_ml.forecasting` | Memuat artefak dan metadata, memeriksa kontrak 35 fitur, menghasilkan prediksi beserta rentang toleransi |
+| `finmind_ml.recommendation` | Menyusun rekomendasi dari prediksi: laju 28 hari, deviasi, dan klasifikasi di atas/sejalan/di bawah |
 
 Batas riwayat minimum 28 hari diturunkan dari jendela bergulir terpanjang
 (`expense_sum_28d`). Prediksi ditolak bila riwayat lebih pendek karena fitur
@@ -267,6 +274,55 @@ Skrip tersebut membangun ulang rantai praproses dari `data/raw/expenses.csv`
 lalu membandingkannya sel per sel dengan `data/processed/*.csv` (selisih harus
 `0.000e+00`), memeriksa urutan 35 kolom fitur terhadap artefak dan metadata,
 serta memastikan prediksi modul sama dengan prediksi yang tercatat pada notebook.
+
+## Menjalankan Rekomendasi dari Terminal (Tanpa Notebook)
+
+`scripts/recommend.py` memakai prediksi yang sama, lalu menambahkan satu lapisan
+penalaran yang dapat ditelusuri:
+
+1. **Proyeksi** total pengeluaran 7 hari beserta toleransi `1,5 x MAE`.
+2. **Pembanding historis** — laju 28 hari terakhir (`expense_sum_28d / 4`).
+3. **Deviasi** terhadap laju tersebut, dalam nominal dan persen.
+4. **Klasifikasi** `DI_ATAS_RATA_RATA_28D`, `SEJALAN_DENGAN_RATA_RATA_28D`, atau
+   `DI_BAWAH_RATA_RATA_28D`. Ambangnya adalah toleransi artefak: selisih di dalam
+   toleransi tidak dapat dibedakan dari galat model, sehingga dilaporkan sejalan.
+
+```powershell
+# Seluruh mahasiswa, model ML terpilih, tanggal terakhir pada data
+python scripts/recommend.py
+
+# Satu mahasiswa pada tanggal tertentu
+python scripts/recommend.py --student Aarav --as-of 2024-12-01
+
+# Pembanding baseline rata-rata global
+python scripts/recommend.py --method baseline_global_mean
+```
+
+Hasil ditulis ke `outputs/metrics/recommendation_example.json` dengan empat blok:
+`schema_version`, `model` (nama, status kelayakan, toleransi, peringatan
+penyajian), `input`, `rules` (aturan klasifikasi yang dipakai), dan
+`recommendations` (satu objek per mahasiswa). Kode keluar sama dengan skrip
+prediksi: `0` berhasil, `1` kesalahan lain, `2` input tidak valid, `3` riwayat
+kurang dari 28 hari.
+
+**Batas yang disengaja.** Keluaran ini **tidak** memuat saran tindakan seperti
+"kurangi jajan 15%". Data hanya memuat 5 mahasiswa selama 6 bulan, sehingga tidak
+ada dasar normatif untuk menyatakan berapa yang *seharusnya* dikeluarkan. Alasan
+lengkapnya ada pada keputusan **D3** di [`docs/DECISIONS.md`](docs/DECISIONS.md).
+Opsi berbasis clustering juga ditolak (keputusan **D2**) karena eksperimen
+K-Means tidak menghasilkan segmentasi yang layak dipakai.
+
+Untuk membuktikan rekomendasi tidak menambah angka baru:
+
+```powershell
+python scripts/verify_recommendation_parity.py
+```
+
+Skrip tersebut memeriksa bahwa proyeksi, batas, laju, deviasi, dan level berasal
+dari `forecasting` dan kolom `expense_sum_28d` (selisih `0.000e+00`), bahwa
+`recommend()` setara `recommend_batch()`, bahwa keluaran CLI sama dengan keluaran
+modul, bahwa `usage_warning` serta status kelayakan selalu ikut terbawa, dan bahwa
+tidak ada kata yang menandakan saran tindakan. Hasil yang diharapkan: **29/29**.
 
 ## Reproduksibilitas dan Determinisme
 
@@ -299,7 +355,7 @@ python scripts/verify_determinism.py --full    # inferensi + pelatihan
 
 Skrip mengunci waktu pelatihan ke nilai yang sudah tercatat pada metadata,
 sehingga eksekusi ulang tidak mengubah artefak yang ada. Hasil yang diharapkan:
-**9/9** pemeriksaan pada mode cepat dan **12/12** pada mode `--full`.
+**11/11** pemeriksaan pada mode cepat dan **14/14** pada mode `--full`.
 
 Batas yang perlu diketahui:
 
@@ -313,21 +369,30 @@ Batas yang perlu diketahui:
 - Bentuk input memengaruhi digit terakhir float karena jalur matriks BLAS:
   prediksi satu baris dan banyak baris dapat berselisih sekitar `1e-11` nominal,
   jauh di bawah presisi tampilan `0,01`.
+- Keluaran `scripts/recommend.py` ikut byte-identik antar dua eksekusi, karena
+  seluruh angkanya berasal dari artefak dan kolom fitur yang sama.
 
 ## Kebijakan .gitignore
 
 - `.venv/` diabaikan karena dapat dibuat ulang dari `requirements.txt`.
 - Cache Python dan checkpoint notebook diabaikan.
 - `.env` diabaikan karena dapat memuat konfigurasi rahasia.
-- Dataset mentah `data/raw/*.csv` diabaikan karena bersifat pribadi.
-- Hasil olahan `data/processed/*.csv` diabaikan karena dibentuk ulang oleh
-  notebook dari `data/raw/expenses.csv`.
-- Gambar dan metrik di `outputs/` diabaikan karena dihasilkan otomatis oleh
-  notebook; laporan di `outputs/reports/` tetap dapat di-commit bila perlu
-  dibagikan.
 - `outputs/metrics/**/*.csv` diabaikan, kecuali
   `outputs/metrics/forecast_inference_example.csv` yang sengaja dilacak sebagai
   contoh keluaran inferensi pada dokumentasi.
+- `outputs/metrics/recommendation_example.json` juga dilacak karena menjadi contoh
+  keluaran rekomendasi sekaligus calon kontrak API.
+
+**Yang perlu diketahui.** Pola untuk `data/raw/*.csv` dan `data/processed/*.csv`
+ada di `.gitignore` tetapi **dikomentari**, sehingga tidak pernah berlaku. Selain
+itu `.gitignore` tidak mengeluarkan berkas yang sudah pernah di-commit. Akibatnya
+`data/raw/expenses.csv`, `data/processed/*.csv`,
+`outputs/metrics/forecast_model_comparison.csv`, dan
+`outputs/figures/forecast_vs_actual.png` saat ini **terlacak git** meskipun
+polanya tertulis. Bila dataset mentah bersifat pribadi, berkas harus dikeluarkan
+dengan `git rm --cached`; keputusan itu milik pemilik repo (butir **O1** pada
+[`docs/DECISIONS.md`](docs/DECISIONS.md)). Rinciannya ada pada
+[`docs/HANDOVER.md`](docs/HANDOVER.md) §4.
 
 ## Status Pengerjaan
 
@@ -348,7 +413,14 @@ Batas yang perlu diketahui:
 - [x] Prediksi dari terminal (`scripts/predict_forecast.py`).
 - [x] Bukti kesesuaian fitur modul dengan training (`scripts/verify_pipeline_parity.py`).
 - [x] Bukti determinisme dan reproduksibilitas artefak (`scripts/verify_determinism.py`).
+- [x] Keputusan formal D0–D4 beserta alasannya (`docs/DECISIONS.md`).
+- [x] Modul rekomendasi anggaran (`src/finmind_ml/recommendation.py`).
+- [x] Rekomendasi dari terminal dengan keluaran JSON (`scripts/recommend.py`).
+- [x] Bukti rekomendasi tidak menambah angka baru (`scripts/verify_recommendation_parity.py`).
 - [x] Dokumen serah terima (`docs/HANDOVER.md`).
+- [ ] API FastAPI (`api/`) — ditunda sampai kontrak rekomendasi stabil (keputusan D4).
+- [ ] Klien Flutter — menyusul setelah API tidak berubah lagi.
+- [ ] Validasi walk-forward T4 — ditunda dengan kriteria tertulis (keputusan D1).
 
 Rincian status per tahap, batasan yang diketahui, dan urutan pekerjaan lanjut ada
 di [`docs/HANDOVER.md`](docs/HANDOVER.md).

@@ -3,7 +3,8 @@
 Determinisme diuji pada dua lapis:
 
 1. **Lapis inferensi (mode cepat).** Modul ``finmind_ml`` dijalankan dua kali pada
-   input yang sama; fitur, prediksi, dan keluaran CLI harus identik bit-per-bit.
+   input yang sama; fitur, prediksi, rekomendasi, dan keluaran CLI harus identik
+   bit-per-bit.
 2. **Lapis pelatihan (mode ``--full``).** Notebook pelatihan dieksekusi dua kali
    dengan ``FINMIND_TRAINED_AT`` dipin ke nilai yang tercatat pada metadata,
    sehingga kelima artefak build harus byte-identik.
@@ -44,13 +45,14 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 import pandas as pd
 
-from finmind_ml import forecasting, preprocessing
+from finmind_ml import forecasting, preprocessing, recommendation
 
 RAW_PATH = PROJECT_ROOT / "data" / "raw" / "expenses.csv"
 TRAINING_PATH = PROJECT_ROOT / "data" / "processed" / "forecast_training.csv"
 MODEL_PATH = PROJECT_ROOT / "models" / "expense_forecaster.joblib"
 METADATA_PATH = PROJECT_ROOT / "models" / "forecast_metadata.json"
 CLI_PATH = PROJECT_ROOT / "scripts" / "predict_forecast.py"
+RECOMMEND_CLI_PATH = PROJECT_ROOT / "scripts" / "recommend.py"
 NOTEBOOK_PATH = (
     PROJECT_ROOT / "notebooks" / "04_forecasting" / "02_train_evaluate_forecaster.ipynb"
 )
@@ -170,6 +172,37 @@ def _prediction_signature(results) -> list[tuple]:
         )
         for result in results
     ]
+
+
+def _recommendation_signature(results) -> list[tuple]:
+    """Tanda tangan rekomendasi pada presisi penuh (``repr`` float)."""
+    return [
+        (
+            repr(item.predicted_total),
+            repr(item.recent_weekly_pace),
+            repr(item.deviation_nominal),
+            repr(item.deviation_pct),
+            item.level,
+            item.notes,
+        )
+        for item in results
+    ]
+
+
+def _run_recommend_cli(output_path: Path) -> bytes:
+    """Menjalankan CLI rekomendasi sekali dan mengembalikan isi berkas JSON-nya."""
+    result = subprocess.run(
+        [sys.executable, str(RECOMMEND_CLI_PATH), "--output", str(output_path)],
+        cwd=str(PROJECT_ROOT),
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"CLI rekomendasi keluar dengan kode {result.returncode}: "
+            f"{result.stdout.strip()[-300:]}"
+        )
+    return output_path.read_bytes()
 
 
 def _inference_checks(artifact: dict, metadata: dict, transactions) -> list[tuple]:
@@ -294,6 +327,38 @@ def _inference_checks(artifact: dict, metadata: dict, transactions) -> list[tupl
             "Keluaran CLI byte-identik antar dua eksekusi",
             first_bytes == second_bytes,
             f"{len(first_bytes)} byte, sha256 {hashlib.sha256(first_bytes).hexdigest()[:12]}...",
+        )
+    )
+
+    # --- Lapis rekomendasi: hanya menambah penalaran, jadi harus sama-sama stabil
+    student_names = [window.student for window in first_windows]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        recommend_a = recommendation.recommend_batch(
+            feature_matrix, artifact, students=student_names
+        )
+        recommend_b = recommendation.recommend_batch(
+            feature_matrix, artifact, students=student_names
+        )
+    checks.append(
+        (
+            "Rekomendasi identik antar dua pemanggilan",
+            _recommendation_signature(recommend_a)
+            == _recommendation_signature(recommend_b),
+            f"{len(recommend_a)} rekomendasi, mis. "
+            f"{recommend_a[0].predicted_total:.4f} nominal",
+        )
+    )
+
+    with tempfile.TemporaryDirectory() as directory:
+        recommend_first = _run_recommend_cli(Path(directory) / "recommend_a.json")
+        recommend_second = _run_recommend_cli(Path(directory) / "recommend_b.json")
+    checks.append(
+        (
+            "JSON rekomendasi CLI byte-identik antar dua eksekusi",
+            recommend_first == recommend_second,
+            f"{len(recommend_first)} byte, "
+            f"sha256 {hashlib.sha256(recommend_first).hexdigest()[:12]}...",
         )
     )
 

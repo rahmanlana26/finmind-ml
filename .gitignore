@@ -54,5 +54,8 @@ outputs/figures/**/*.svg
 outputs/metrics/**/*.csv
 # Pengecualian: contoh keluaran inferensi yang menjadi bukti pada dokumentasi
 !outputs/metrics/forecast_inference_example.csv
+# Pengecualian: contoh keluaran rekomendasi (JSON tidak terkena pola *.csv di atas,
+# baris ini menjaga maksudnya tetap tertulis bila pola diubah kelak)
+!outputs/metrics/recommendation_example.json
 outputs/logs/*.log
 
