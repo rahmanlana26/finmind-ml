@@ -131,6 +131,26 @@ def find_project_root(start=None):
     raise FileNotFoundError("forecast_training.csv tidak ditemukan. Jalankan dari dalam repo finmind-ml.")
 
 
+def resolve_trained_at():
+    \"\"\"Waktu pelatihan yang dipakai artefak (joblib, metadata, laporan).
+
+    Nilai bawaan adalah waktu dinding saat notebook dieksekusi. Untuk menguji
+    determinisme (T7), set variabel lingkungan ``FINMIND_TRAINED_AT`` ke tanggal
+    ISO-8601 agar dua eksekusi menghasilkan artefak yang byte-identik.
+    \"\"\"
+    pinned = os.environ.get("FINMIND_TRAINED_AT", "").strip()
+    if not pinned:
+        return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        parsed = datetime.fromisoformat(pinned)
+    except ValueError as error:
+        raise ValueError(
+            f"FINMIND_TRAINED_AT tidak valid: {pinned!r}. Gunakan format ISO-8601, "
+            "contoh 2024-12-31T00:00:00."
+        ) from error
+    return parsed.strftime("%Y-%m-%d %H:%M:%S")
+
+
 PROJECT_ROOT = find_project_root()
 INPUT_PATH = PROJECT_ROOT / "data" / "processed" / "forecast_training.csv"
 METRICS_DIR = PROJECT_ROOT / "outputs" / "metrics"
@@ -149,6 +169,10 @@ MODEL_METADATA_PATH = MODELS_DIR / "forecast_metadata.json"
 
 RANDOM_STATE = 42
 
+# Satu sumber waktu untuk seluruh artefak, supaya joblib, metadata, dan laporan
+# tidak pernah berbeda timestamp satu sama lain.
+TRAINED_AT = resolve_trained_at()
+
 print("Project Root       :", PROJECT_ROOT)
 print("Input Dataset      :", INPUT_PATH.relative_to(PROJECT_ROOT))
 print("Output Metrics CSV :", COMPARISON_CSV_PATH.relative_to(PROJECT_ROOT))
@@ -156,6 +180,7 @@ print("Output Figure PNG  :", FIGURE_PNG_PATH.relative_to(PROJECT_ROOT))
 print("Output Report MD   :", REPORT_MD_PATH.relative_to(PROJECT_ROOT))
 print("Output Model Joblib:", MODEL_JOBLIB_PATH.relative_to(PROJECT_ROOT))
 print("Output Model JSON  :", MODEL_METADATA_PATH.relative_to(PROJECT_ROOT))
+print("Waktu Pelatihan    :", TRAINED_AT)
 """))
 
 # ==============================================================================
@@ -978,7 +1003,7 @@ model_payload = {
     "numeric_columns": NUM_FEATURE_COLS,
     "categorical_columns": CAT_FEATURE_COLS,
     "target_column": TARGET_COL,
-    "trained_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    "trained_date": TRAINED_AT,
     "dataset_path": "data/processed/forecast_training.csv",
     "dataset_hash": input_sha256,
     "n_train": int(len(train_df)),
@@ -1153,7 +1178,7 @@ Hasil pengujian, perbandingan metrik, visualisasi, analisis kesalahan, batasan d
 # ==============================================================================
 cells.append(nbf.v4.new_code_cell("""report_md_content = f\"\"\"# Laporan Evaluasi Model Forecasting Pengeluaran 7-Hari — FinMind ML
 
-- **Tanggal Eksekusi:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+- **Tanggal Eksekusi:** {TRAINED_AT}
 - **Dataset Input:** `data/processed/forecast_training.csv` (Hash: `{input_sha256[:12]}...`)
 - **Model Terpilih:** **{best_model_name}**
 - **Artefak Model:** `models/expense_forecaster.joblib`

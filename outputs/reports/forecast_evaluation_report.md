@@ -1,6 +1,6 @@
 # Laporan Evaluasi Model Forecasting Pengeluaran 7-Hari — FinMind ML
 
-- **Tanggal Eksekusi:** 2026-11-12 11:01:30
+- **Tanggal Eksekusi:** 2026-11-12 11:28:38
 - **Dataset Input:** `data/processed/forecast_training.csv` (Hash: `cffca298c024...`)
 - **Model Terpilih:** **Linear Regression**
 - **Artefak Model:** `models/expense_forecaster.joblib`

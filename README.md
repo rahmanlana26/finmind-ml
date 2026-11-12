@@ -34,11 +34,11 @@ findmind-ml/
 │   │   ├── 01_validate_expenses_dataset.ipynb
 │   │   ├── 02_prepare_expenses_clustering_data.ipynb
 │   │   └── 03_prepare_daily_features.ipynb
-│   └── 03_clustering/
-│       └── 02_expenses_kmeans_experiments.ipynb
-├── notebooks/04_forecasting/
-│   ├── 01_build_forecast_dataset.ipynb
-│   └── 02_train_evaluate_forecaster.ipynb
+│   ├── 03_clustering/
+│   │   └── 02_expenses_kmeans_experiments.ipynb
+│   └── 04_forecasting/
+│       ├── 01_build_forecast_dataset.ipynb
+│       └── 02_train_evaluate_forecaster.ipynb
 ├── models/
 │   ├── expense_forecaster.joblib          # Artefak model terpilih (dibuat notebook 04)
 │   └── forecast_metadata.json             # Metadata fitur & konfigurasi inferensi
@@ -48,12 +48,16 @@ findmind-ml/
 │       └── forecasting.py                 # Muat artefak + hasilkan prediksi 7 hari
 ├── scripts/
 │   ├── predict_forecast.py                # Prediksi dari terminal tanpa notebook
-│   └── verify_pipeline_parity.py          # Bukti fitur modul = fitur training
+│   ├── verify_pipeline_parity.py          # Bukti fitur modul = fitur training
+│   └── verify_determinism.py              # Bukti hasil pipeline dapat direproduksi
+├── docs/
+│   └── HANDOVER.md                        # Serah terima: status, batasan, langkah lanjut
 ├── outputs/
 │   ├── figures/                           # Visualisasi
 │   ├── metrics/                           # Metrik evaluasi
 │   └── reports/                           # Laporan
 ├── .gitignore                             # Daftar file/folder yang tidak di-commit
+├── build_forecasting_notebook.py           # Generator notebook 04_forecasting/02
 ├── requirements.txt                       # Daftar dependensi Python
 └── README.md
 ```
@@ -264,6 +268,52 @@ lalu membandingkannya sel per sel dengan `data/processed/*.csv` (selisih harus
 `0.000e+00`), memeriksa urutan 35 kolom fitur terhadap artefak dan metadata,
 serta memastikan prediksi modul sama dengan prediksi yang tercatat pada notebook.
 
+## Reproduksibilitas dan Determinisme
+
+Notebook pelatihan dapat dijalankan ulang dan menghasilkan artefak yang sama.
+Satu-satunya nilai yang berubah antar eksekusi adalah waktu pelatihan, dan nilai
+itu dapat dipin lewat variabel lingkungan `FINMIND_TRAINED_AT` (format ISO-8601):
+
+```powershell
+# Eksekusi biasa: waktu pelatihan = jam dinding
+jupyter nbconvert --to notebook --execute --inplace notebooks/04_forecasting/02_train_evaluate_forecaster.ipynb
+
+# Eksekusi dengan waktu pelatihan dipin agar artefak byte-identik
+# (nilai contoh: pakai `trained_date` pada models/forecast_metadata.json)
+$env:FINMIND_TRAINED_AT = "2026-11-12 11:28:38"
+jupyter nbconvert --to notebook --execute --inplace notebooks/04_forecasting/02_train_evaluate_forecaster.ipynb
+```
+
+`FINMIND_TRAINED_AT` menjadi satu-satunya sumber waktu untuk `trained_date` pada
+`expense_forecaster.joblib`, `forecast_metadata.json`, dan baris "Tanggal
+Eksekusi" pada `forecast_evaluation_report.md`. Tanpa variabel tersebut notebook
+memakai `datetime.now()` seperti biasa.
+
+Untuk membuktikan determinisme (mode `--full` butuh sekitar satu menit karena
+notebook dieksekusi dua kali):
+
+```powershell
+python scripts/verify_determinism.py           # lapis inferensi, beberapa detik
+python scripts/verify_determinism.py --full    # inferensi + pelatihan
+```
+
+Skrip mengunci waktu pelatihan ke nilai yang sudah tercatat pada metadata,
+sehingga eksekusi ulang tidak mengubah artefak yang ada. Hasil yang diharapkan:
+**9/9** pemeriksaan pada mode cepat dan **12/12** pada mode `--full`.
+
+Batas yang perlu diketahui:
+
+- `forecast_model_comparison.csv`, `forecast_vs_actual.png`,
+  `expense_forecaster.joblib`, `forecast_metadata.json`, dan
+  `forecast_evaluation_report.md` byte-identik antar dua eksekusi dengan waktu
+  pelatihan yang sama.
+- Berkas `.ipynb` tetap berbeda pada metadata `iopub.*` (jam dinding per sel) dan
+  PID kernel di dalam pesan peringatan. Keduanya jejak proses, bukan hasil
+  pipeline; pembandingnya menormalkan kedua hal tersebut.
+- Bentuk input memengaruhi digit terakhir float karena jalur matriks BLAS:
+  prediksi satu baris dan banyak baris dapat berselisih sekitar `1e-11` nominal,
+  jauh di bawah presisi tampilan `0,01`.
+
 ## Kebijakan .gitignore
 
 - `.venv/` diabaikan karena dapat dibuat ulang dari `requirements.txt`.
@@ -297,4 +347,9 @@ serta memastikan prediksi modul sama dengan prediksi yang tercatat pada notebook
 - [x] Metadata model untuk inferensi (`models/forecast_metadata.json`).
 - [x] Prediksi dari terminal (`scripts/predict_forecast.py`).
 - [x] Bukti kesesuaian fitur modul dengan training (`scripts/verify_pipeline_parity.py`).
+- [x] Bukti determinisme dan reproduksibilitas artefak (`scripts/verify_determinism.py`).
+- [x] Dokumen serah terima (`docs/HANDOVER.md`).
+
+Rincian status per tahap, batasan yang diketahui, dan urutan pekerjaan lanjut ada
+di [`docs/HANDOVER.md`](docs/HANDOVER.md).
 
