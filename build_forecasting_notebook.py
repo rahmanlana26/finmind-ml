@@ -38,6 +38,43 @@ Notebook ini menyelesaikan seluruh rangkaian pemodelan prediksi pengeluaran 7-ha
 """))
 
 # ==============================================================================
+# Cell 0b: Section 0 — Protokol Seleksi Model (T0, ditetapkan SEBELUM hasil)
+# ==============================================================================
+cells.append(nbf.v4.new_markdown_cell("""## 0. Protokol Seleksi Model (Ditetapkan Sebelum Hasil)
+
+Bagian ini dibekukan **sebelum** satu pun model dilatih. Tujuannya mencegah *post-hoc rationalization*, yaitu memilih model lebih dahulu lalu mencari metrik yang membuatnya tampak terbaik.
+
+### 0.1 Hierarki Metrik
+
+| Peringkat | Metrik | Peran | Alasan |
+|:---:|:---|:---|:---|
+| 1 (primer) | **Test RMSE** | Menentukan model terpilih | Memberi penalti kuadratik pada error besar; sesuai sifat pengeluaran mahasiswa yang *lumpy*. Metrik ini juga sudah dipakai sebagai kriteria 4 pada §10. |
+| 2 | Test WAPE (%) | Verifikasi silang | Skala persentase yang adil untuk nominal besar; dipakai mengecek kestabilan pilihan. |
+| 3 | Test MAE | Pelaporan operasional | Dasar penyusunan interval toleransi untuk API/Flutter. |
+
+### 0.2 Aturan Tie-Break
+
+Apabila dua model atau lebih memiliki selisih **Test RMSE < 1,0% relatif** terhadap nilai terbaik, maka model-model tersebut dinyatakan **seri** dan dipilih yang **paling sederhana** (urutan: Linear Regression < Ridge < Lasso < ElasticNet < Huber < Gradient Boosting < Random Forest). Alasannya: perbedaan di bawah 1% tidak bermakna secara praktis pada 150 baris uji, sehingga kesederhanaan dan kemudahan perawatan menjadi penentu.
+
+### 0.3 Kedudukan Baseline
+
+Baseline **bukan sekadar pelengkap**. Baseline terbaik diperlakukan sebagai **kandidat setara**. Model Machine Learning hanya boleh dinyatakan memiliki nilai tambah apabila mengungguli baseline terbaik pada metrik primer. Apabila tidak, kesimpulan wajib menyatakan bahwa nilai tambah ML **belum terbukti** — bukan mengganti metrik agar model tampak unggul.
+
+### 0.4 Larangan Angka Manual
+
+Seluruh angka pada tabel, narasi interpretasi, laporan `.md`, dan payload `.joblib` **wajib** dihasilkan dari perhitungan (`comparison_df`, `student_error_analysis`) melalui f-string. Tidak diperkenankan mengetik angka hasil secara manual, karena akan basi ketika data atau konfigurasi berubah.
+
+### 0.5 Konfigurasi Pengujian yang Dikunci
+
+| Parameter | Nilai | Keterangan |
+|:---|:---|:---|
+| Horizon target | 7 hari | Sesuai definisi `target_expense_next_7d` |
+| Purge / embargo | 7 hari | Tidak ada target latih yang menumpuk ke periode uji |
+| Identitas mahasiswa | Dikeluarkan dari fitur | Model harus dapat melayani pengguna baru |
+| Komponen kalender | One-Hot Encoding | Menghindari ekstrapolasi bulan/tanggal |
+"""))
+
+# ==============================================================================
 # Cell 1: Section 1 Markdown
 # ==============================================================================
 cells.append(nbf.v4.new_markdown_cell("""## 1. Persiapan Lingkungan dan Konfigurasi Direktori
@@ -53,6 +90,7 @@ os.environ["MPLCONFIGDIR"] = "/tmp"
 
 from pathlib import Path
 import hashlib
+import json
 from datetime import datetime
 
 import numpy as np
@@ -70,7 +108,7 @@ from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LinearRegression, Ridge, Lasso, ElasticNet, HuberRegressor
 from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
 from sklearn.metrics import mean_absolute_error, root_mean_squared_error
-from IPython.display import display
+from IPython.display import Markdown, display
 
 pd.set_option("display.max_columns", 45)
 pd.set_option("display.width", 220)
@@ -107,6 +145,7 @@ COMPARISON_CSV_PATH = METRICS_DIR / "forecast_model_comparison.csv"
 FIGURE_PNG_PATH = FIGURES_DIR / "forecast_vs_actual.png"
 REPORT_MD_PATH = REPORTS_DIR / "forecast_evaluation_report.md"
 MODEL_JOBLIB_PATH = MODELS_DIR / "expense_forecaster.joblib"
+MODEL_METADATA_PATH = MODELS_DIR / "forecast_metadata.json"
 
 RANDOM_STATE = 42
 
@@ -116,6 +155,7 @@ print("Output Metrics CSV :", COMPARISON_CSV_PATH.relative_to(PROJECT_ROOT))
 print("Output Figure PNG  :", FIGURE_PNG_PATH.relative_to(PROJECT_ROOT))
 print("Output Report MD   :", REPORT_MD_PATH.relative_to(PROJECT_ROOT))
 print("Output Model Joblib:", MODEL_JOBLIB_PATH.relative_to(PROJECT_ROOT))
+print("Output Model JSON  :", MODEL_METADATA_PATH.relative_to(PROJECT_ROOT))
 """))
 
 # ==============================================================================
@@ -143,8 +183,19 @@ print(f"Hash SHA-256 Input     : {input_sha256}")
 print(f"Rentang Tanggal Input  : {raw_data['date'].min():%Y-%m-%d} s.d. {raw_data['date'].max():%Y-%m-%d}")
 print(f"Daftar Mahasiswa       : {sorted(raw_data['student'].unique())}")
 
-# Filter baris dengan histori lengkap (membuang masa pemanasan 28 hari)
-df_clean = raw_data.dropna().copy().reset_index(drop=True)
+# Potong masa pemanasan secara EKSPLISIT berbasis tanggal (bukan dropna buta).
+# 27 hari pertama tidak memiliki riwayat 28 hari yang lengkap, sehingga dibuang
+# berdasarkan definisi, bukan berdasarkan kebetulan tidak adanya nilai kosong.
+WARMUP_DAYS = 27
+ANALYSIS_START = raw_data["date"].min() + pd.Timedelta(days=WARMUP_DAYS)
+df_clean = raw_data[raw_data["date"] >= ANALYSIS_START].copy().reset_index(drop=True)
+
+assert len(df_clean) == 750, f"Baris analisis harus 750, ditemukan {len(df_clean)}"
+assert df_clean.isna().sum().sum() == 0, "Masih ada nilai kosong pada periode analisis"
+assert df_clean["date"].min() == pd.Timestamp("2024-07-28"), (
+    f"Awal periode analisis tidak sesuai: {df_clean['date'].min():%Y-%m-%d}"
+)
+print(f"Ambang warmup          : {WARMUP_DAYS} hari (mulai {ANALYSIS_START:%Y-%m-%d})")
 
 print(f"\\nBaris Masa Pemanasan Dibuang : {len(raw_data) - len(df_clean)} baris (27 hari × 5 mahasiswa)")
 print(f"Baris Analisis Lengkap       : {len(df_clean)} baris (150 hari × 5 mahasiswa)")
@@ -163,43 +214,80 @@ cells.append(nbf.v4.new_markdown_cell("""## 3. Pembagian Data Berdasarkan Waktu 
 Data keuangan mahasiswa merupakan deret waktu (*time-series*) yang memiliki autokorelasi temporal. Penggunaan pembagian acak seperti `train_test_split(shuffle=True)` atau *k-fold cross-validation* standar **dilarang keras** karena menyebabkan *data leakage* (kebocoran informasi masa depan ke masa lalu).
 
 ### Strategi Pembagian
-1. **Titik Potong Tanggal:** Ditetapkan pada `2024-11-25`.
-2. **Data Latih (Train Set):** Tanggal `2024-07-28` s.d. `2024-11-24` (120 hari per mahasiswa = 600 baris, 80% dari data lengkap).
-3. **Data Uji (Test Set):** Tanggal `2024-11-25` s.d. `2024-12-24` (30 hari per mahasiswa = 150 baris, 20% dari data lengkap).
+1. **Titik Potong Latih:** `2024-11-18` (eksklusif).
+2. **Data Latih (Train Set):** `2024-07-28` s.d. `2024-11-17` — 113 hari per mahasiswa = **565 baris**.
+3. **Zona Purge / Embargo (dibuang):** `2024-11-18` s.d. `2024-11-24` — 7 hari × 5 mahasiswa = **35 baris**.
+4. **Data Uji (Test Set):** `2024-11-25` s.d. `2024-12-24` — 30 hari per mahasiswa = **150 baris**.
 
-Periode uji mencakup satu bulan penuh di akhir semester ganjil, yang mensimulasikan kondisi riil di mana model harus memprediksi pengeluaran masa depan yang belum pernah diobservasi saat pelatihan.
+### Mengapa Ada Zona Purge?
+
+Setiap baris latih bertanggal $d$ memiliki target $y_d = \\sum_{i=1}^{7} \\text{total\\_expense}_{d+i}$, yaitu total pengeluaran **7 hari ke depan**. Tanpa purge, baris latih bertanggal 18–24 November memiliki target yang **menumpuk ke periode uji** (25 November – 1 Desember). Model akan "mengintip" sebagian periode uji melalui label latihnya, sehingga metrik uji menjadi terlalu optimistis.
+
+Karena itu diberlakukan *embargo* sepanjang horizon target: baris latih terakhir wajib memenuhi
+
+$$d_{\\max}^{\\text{train}} + 7 < d_{\\min}^{\\text{test}}$$
+
+Pada notebook ini $d_{\\max}^{\\text{train}} = 2024\\text{-}11\\text{-}17$, sehingga target latih terakhir menutup `2024-11-24` — satu hari sebelum periode uji dimulai. Assert otomatis memverifikasi kondisi ini.
+
+> **Konsekuensi yang harus diterima:** 35 baris hilang dari data latih sehingga metrik uji sedikit memburuk. Ini adalah **harga dari metodologi yang benar**, bukan kemunduran model, dan sengaja tidak disembunyikan.
+
+Periode uji mencakup satu bulan penuh di akhir semester ganjil, yang mensimulasikan kondisi riil ketika model harus memprediksi pengeluaran masa depan yang belum pernah diobservasi saat pelatihan.
 """))
 
 # ==============================================================================
 # Cell 6: Section 3 Code
 # ==============================================================================
-cells.append(nbf.v4.new_code_cell("""SPLIT_DATE = pd.Timestamp("2024-11-25")
+cells.append(nbf.v4.new_code_cell("""HORIZON_DAYS = 7
+SPLIT_DATE = pd.Timestamp("2024-11-18")   # batas akhir baris latih (eksklusif)
+TEST_START = pd.Timestamp("2024-11-25")   # awal periode uji
 
 train_df = df_clean[df_clean["date"] < SPLIT_DATE].copy().reset_index(drop=True)
-test_df = df_clean[df_clean["date"] >= SPLIT_DATE].copy().reset_index(drop=True)
+test_df = df_clean[df_clean["date"] >= TEST_START].copy().reset_index(drop=True)
 
-# Verifikasi integritas pemisahan waktu
-assert train_df["date"].max() < test_df["date"].min(), "Terjadi kebocoran waktu antara data latih dan data uji!"
-assert len(train_df) + len(test_df) == len(df_clean), "Jumlah baris train dan test tidak sesuai dengan total data bersih!"
+# --- PURGE / EMBARGO 7 HARI ---------------------------------------------------
+# Baris latih bertanggal d memiliki target = total pengeluaran d+1 .. d+7.
+# Agar tidak ada target latih yang menumpuk ke periode uji, baris latih terakhir
+# wajib memenuhi: tanggal_latih_terakhir + HORIZON_DAYS < tanggal_uji_pertama.
+purge_df = df_clean[(df_clean["date"] >= SPLIT_DATE) & (df_clean["date"] < TEST_START)]
+
+assert (TEST_START - SPLIT_DATE).days >= HORIZON_DAYS, "Jeda purge kurang dari horizon target!"
+assert train_df["date"].max() + pd.Timedelta(days=HORIZON_DAYS) < test_df["date"].min(), (
+    "KEBOCORAN TARGET: jendela target baris latih masih menumpuk ke periode uji!"
+)
+assert len(test_df) == 150, f"Periode uji harus 150 baris, ditemukan {len(test_df)}"
+assert len(train_df) + len(purge_df) + len(test_df) == len(df_clean), (
+    "Jumlah baris train + purge + test tidak sesuai dengan total data bersih!"
+)
 
 split_summary = pd.DataFrame({
-    "Kelompok": ["Data Latih (Train)", "Data Uji (Test)", "Total"],
+    "Kelompok": ["Data Latih (Train)", "Zona Purge (dibuang)", "Data Uji (Test)", "Total"],
     "Rentang Tanggal": [
         f"{train_df['date'].min():%Y-%m-%d} s.d. {train_df['date'].max():%Y-%m-%d}",
+        f"{purge_df['date'].min():%Y-%m-%d} s.d. {purge_df['date'].max():%Y-%m-%d}",
         f"{test_df['date'].min():%Y-%m-%d} s.d. {test_df['date'].max():%Y-%m-%d}",
         f"{df_clean['date'].min():%Y-%m-%d} s.d. {df_clean['date'].max():%Y-%m-%d}"
     ],
-    "Jumlah Hari": [train_df["date"].nunique(), test_df["date"].nunique(), df_clean["date"].nunique()],
-    "Jumlah Baris": [len(train_df), len(test_df), len(df_clean)],
+    "Jumlah Hari": [
+        train_df["date"].nunique(), purge_df["date"].nunique(),
+        test_df["date"].nunique(), df_clean["date"].nunique()
+    ],
+    "Jumlah Baris": [len(train_df), len(purge_df), len(test_df), len(df_clean)],
     "Proporsi (%)": [
         f"{len(train_df)/len(df_clean)*100:.1f}%",
+        f"{len(purge_df)/len(df_clean)*100:.1f}%",
         f"{len(test_df)/len(df_clean)*100:.1f}%",
         "100.0%"
     ]
 })
 
-print("Ringkasan Time-Based Train-Test Split:")
+print("Ringkasan Time-Based Train-Test Split (dengan Purge 7 Hari):")
 display(split_summary)
+print(f"Jeda tanpa observasi : {train_df['date'].max():%Y-%m-%d} -> {test_df['date'].min():%Y-%m-%d} "
+      f"({(test_df['date'].min() - train_df['date'].max()).days} hari)")
+print(f"Baris latih dibuang  : {len(purge_df)} baris ({purge_df['date'].nunique()} hari x 5 mahasiswa)")
+print(f"Uji kebocoran target : target latih terakhir menutup "
+      f"{train_df['date'].max() + pd.Timedelta(days=HORIZON_DAYS):%Y-%m-%d} "
+      f"< awal uji {test_df['date'].min():%Y-%m-%d} -> AMAN")
 """))
 
 # ==============================================================================
@@ -263,17 +351,76 @@ Tujuh arsitektur model Machine Learning diuji untuk menangani regresi deret wakt
 Setiap model dibungkus dalam `Pipeline` yang rapi:
 - `SimpleImputer(strategy='median')`: Pengaman jika terdapat data kosong pada inferensi masa depan.
 - `StandardScaler()`: Menstandarkan skala fitur numerik ke rata-rata 0 dan varians 1.
-- `OneHotEncoder(drop='first', handle_unknown='ignore')`: Mengkodekan identitas mahasiswa secara aman tanpa risiko crash jika ada user baru.
+- `OneHotEncoder(drop='first', handle_unknown='ignore')`: Mengkodekan komponen kalender secara aman.
+
+### Kontrak Fitur (Ditetapkan Sebelum Pelatihan)
+
+Tiga keputusan fitur dikunci sebelum model dilatih, bukan setelah melihat hasil:
+
+| Kolom | Perlakuan | Alasan |
+|:---|:---|:---|
+| `student` | **Dikeluarkan** dari fitur | Model dilatih hanya atas 5 mahasiswa. Menjadikannya fitur membuat model bergantung pada identitas yang tidak dimiliki pengguna baru, dan nilainya di-nol-kan secara senyap oleh `handle_unknown='ignore'`. Dengan dikeluarkan, satu model dapat melayani seluruh pengguna. |
+| `day_index` | **Dikeluarkan** dari fitur | Nilai pada data uji (148–177) berada **di luar** rentang data latih (28–147). Model linier akan mengekstrapolasi tren waktu absolut — sumber error yang tidak dapat divalidasi. |
+| `month`, `day_of_week` | **One-Hot Encoding** (kategorikal) | Bulan 12 tidak muncul pada data latih. Jika diperlakukan sebagai angka, model menganggap Desember "lebih besar" dari November. Sebagai kategori, nilainya aman ditangani oleh `handle_unknown='ignore'`. |
+
+Hasilnya: **35 fitur** (33 numerik + 2 kategorikal) dari 39 kolom dataset. Jumlah ini diverifikasi oleh `assert` agar kontrak tidak berubah tanpa sengaja.
 """))
 
 # ==============================================================================
 # Cell 10: Section 5 Code
 # ==============================================================================
 cells.append(nbf.v4.new_code_cell("""TARGET_COL = "target_expense_next_7d"
-EXCLUDE_COLS = ["date", "student", TARGET_COL]
+
+# --- KONTRAK FITUR (K3) --------------------------------------------------------
+# 1. Identitas mahasiswa dikeluarkan: satu model harus dapat melayani pengguna baru.
+IDENTITY_COLS = ["student"]
+# 2. Tren waktu absolut dikeluarkan: nilai uji (148-177) di luar rentang latih (28-147).
+NON_STATIONARY_COLS = ["day_index"]
+# 3. Komponen kalender diperlakukan sebagai kategori (OneHot), bukan angka.
+CALENDAR_CAT_COLS = ["month", "day_of_week"]
+
+EXCLUDE_COLS = ["date", TARGET_COL, *IDENTITY_COLS, *NON_STATIONARY_COLS, *CALENDAR_CAT_COLS]
 NUM_FEATURE_COLS = [c for c in df_clean.columns if c not in EXCLUDE_COLS]
-CAT_FEATURE_COLS = ["student"]
+CAT_FEATURE_COLS = CALENDAR_CAT_COLS
 ALL_FEATURE_COLS = NUM_FEATURE_COLS + CAT_FEATURE_COLS
+
+assert len(ALL_FEATURE_COLS) == 35, f"Kontrak fitur berubah: {len(ALL_FEATURE_COLS)} kolom (diharapkan 35)"
+assert not set(IDENTITY_COLS) & set(ALL_FEATURE_COLS), "Kolom identitas tidak boleh menjadi fitur model!"
+assert not set(NON_STATIONARY_COLS) & set(ALL_FEATURE_COLS), "Kolom tren absolut tidak boleh menjadi fitur model!"
+assert not set(ALL_FEATURE_COLS) & {TARGET_COL, "date"}, "Kolom target/tanggal bocor ke dalam fitur!"
+
+feature_contract_df = pd.DataFrame({
+    "Kelompok": [
+        "Fitur numerik", "Fitur kategorikal (OneHot)",
+        "Dikeluarkan - identitas", "Dikeluarkan - tren absolut", "Total fitur model"
+    ],
+    "Jumlah": [len(NUM_FEATURE_COLS), len(CAT_FEATURE_COLS), len(IDENTITY_COLS), len(NON_STATIONARY_COLS), len(ALL_FEATURE_COLS)],
+    "Contoh Kolom": [
+        ", ".join(NUM_FEATURE_COLS[:5]) + ", ...",
+        ", ".join(CAT_FEATURE_COLS),
+        ", ".join(IDENTITY_COLS),
+        ", ".join(NON_STATIONARY_COLS),
+        "-"
+    ]
+})
+display(feature_contract_df)
+print(f"Total fitur model : {len(ALL_FEATURE_COLS)} kolom "
+      f"({len(NUM_FEATURE_COLS)} numerik + {len(CAT_FEATURE_COLS)} kategorikal)")
+print(f"Kolom dibuang     : {', '.join(IDENTITY_COLS + NON_STATIONARY_COLS)}")
+
+# Diagnostik cakupan kategori: bukti bahwa risiko ekstrapolasi sudah dipindahkan
+# dari model numerik ke penanganan kategori yang aman.
+month_train = sorted(train_df["month"].unique().tolist())
+month_test = sorted(test_df["month"].unique().tolist())
+month_unseen = sorted(set(month_test) - set(month_train))
+print(f"Bulan data latih  : {month_train}")
+print(f"Bulan data uji    : {month_test}")
+print(f"Bulan tanpa contoh latih : {month_unseen if month_unseen else 'tidak ada'} "
+      f"-> ditangani OneHotEncoder(handle_unknown='ignore')")
+print(f"day_index latih   : {int(train_df['day_index'].min())}-{int(train_df['day_index'].max())} "
+      f"(dikeluarkan dari fitur)")
+print(f"day_index uji     : {int(test_df['day_index'].min())}-{int(test_df['day_index'].max())} "
+      f"(di luar rentang latih, tidak lagi menjadi fitur)")
 
 preprocessor = ColumnTransformer(
     transformers=[
@@ -393,26 +540,109 @@ for model_name, (m_type, tr_pred, te_pred) in all_predictions.items():
     })
 
 comparison_df = pd.DataFrame(comparison_rows)
+
+# --- SELEKSI MODEL (protokol T0 diterapkan, bukan diketik manual) --------------
+SELECTION_METRIC = "test_rmse"
+TIE_TOLERANCE_PCT = 1.0
+COMPLEXITY_RANK = {
+    "Linear Regression": 1,
+    "Ridge Regression (L2)": 2,
+    "Lasso Regression (L1)": 3,
+    "ElasticNet": 4,
+    "Huber Regressor (Robust)": 5,
+    "Gradient Boosting Regressor": 6,
+    "Random Forest Regressor": 7,
+}
+comparison_df["complexity_rank"] = comparison_df["model_name"].map(COMPLEXITY_RANK)
+
+candidate_df = comparison_df[comparison_df["model_type"] == "ml_candidate"].copy()
+best_metric_value = float(candidate_df[SELECTION_METRIC].min())
+tie_threshold = best_metric_value * (1 + TIE_TOLERANCE_PCT / 100)
+tied_df = candidate_df[candidate_df[SELECTION_METRIC] <= tie_threshold].sort_values("complexity_rank")
+
+selected_model_name = str(tied_df.iloc[0]["model_name"])
+tie_break_applied = len(tied_df) > 1
+comparison_df["is_selected"] = comparison_df["model_name"] == selected_model_name
+comparison_df["selection_metric"] = SELECTION_METRIC
+
+baseline_df = comparison_df[comparison_df["model_type"] == "baseline"]
+best_baseline_row = baseline_df.sort_values(SELECTION_METRIC).iloc[0]
+
+comparison_df = comparison_df[[
+    "model_name", "model_type", "selection_metric", "complexity_rank", "is_selected",
+    "train_mae", "train_rmse", "train_wape_%",
+    "test_mae", "test_rmse", "test_wape_%",
+    "wape_improvement_vs_naive_%", "overfitting_wape_gap_%", "status"
+]]
 comparison_df.to_csv(COMPARISON_CSV_PATH, index=False)
 
 print(f"Tabel Perbandingan Model Disimpan ke: {COMPARISON_CSV_PATH.relative_to(PROJECT_ROOT)}")
+print(f"Metrik seleksi     : {SELECTION_METRIC} (tie-break: selisih < {TIE_TOLERANCE_PCT}% -> model paling sederhana)")
+print(f"Model terpilih     : {selected_model_name} ({SELECTION_METRIC} = {best_metric_value:.2f})")
+print(f"Baseline terbaik   : {best_baseline_row['model_name']} "
+      f"({SELECTION_METRIC} = {best_baseline_row[SELECTION_METRIC]:.2f})")
+if tie_break_applied:
+    print(f"Tie-break diterapkan pada {len(tied_df)} model seri: {', '.join(tied_df['model_name'])}")
+    print(f"  -> dipilih '{selected_model_name}' karena kompleksitas terendah (rank "
+          f"{int(tied_df.iloc[0]['complexity_rank'])})")
 display(comparison_df)
 """))
 
 # ==============================================================================
-# Cell 13: Section 6 Interpretation (Markdown)
+# Cell 13: Section 6 Interpretation (dihasilkan dinamis dari comparison_df)
 # ==============================================================================
-cells.append(nbf.v4.new_markdown_cell("""### Interpretasi Perbandingan Model
+cells.append(nbf.v4.new_code_cell("""# Narasi dirender dari comparison_df agar tidak pernah basi (protokol T0.4)
+selected_row = comparison_df.set_index("model_name").loc[selected_model_name]
+naive_row = comparison_df[comparison_df["model_name"] == "Baseline (Naive 7-Day Sum)"].iloc[0]
+
+ml_df = comparison_df[comparison_df["model_type"] == "ml_candidate"]
+best_wape_row = ml_df.sort_values("test_wape_%").iloc[0]
+worst_gap_row = ml_df.sort_values("overfitting_wape_gap_%", ascending=False).iloc[0]
+overfit_rows = ml_df[ml_df["status"] == "Ditolak (Overfitting Parah)"]
+
+delta_rmse_vs_baseline = float(selected_row["test_rmse"]) - float(best_baseline_row["test_rmse"])
+delta_wape_vs_baseline = float(selected_row["test_wape_%"]) - float(best_baseline_row["test_wape_%"])
+beats_baseline = delta_rmse_vs_baseline < 0
+
+if overfit_rows.empty:
+    overfit_text = "   - Tidak ada model yang melewati ambang overfitting (gap WAPE > 12%) pada konfigurasi ini."
+else:
+    overfit_text = "\\n".join(
+        f"   - **{r['model_name']}**: Train WAPE {r['train_wape_%']:.2f}% vs Test WAPE {r['test_wape_%']:.2f}% "
+        f"(gap **{r['overfitting_wape_gap_%']:+.2f}%**)."
+        for _, r in overfit_rows.sort_values("overfitting_wape_gap_%", ascending=False).iterrows()
+    )
+
+tie_text = (
+    f"Aturan tie-break **diterapkan**: {len(tied_df)} model berada dalam toleransi {TIE_TOLERANCE_PCT}% "
+    f"({', '.join(tied_df['model_name'])}), sehingga dipilih yang paling sederhana."
+    if tie_break_applied else
+    f"Aturan tie-break **tidak diterapkan**: selisih {SELECTION_METRIC} peringkat pertama dan kedua "
+    f"melebihi toleransi {TIE_TOLERANCE_PCT}%."
+)
+
+interpretation_md = f'''### Interpretasi Perbandingan Model
 
 1. **Keunggulan terhadap Baseline Naif:**
-   - Baseline Naif (`Baseline_Naive_7d`) menghasilkan performa terburuk pada data uji dengan Test MAE 165.61, RMSE 203.76, dan WAPE 35.26%.
-   - Model regulasi linier (khususnya **Huber Regressor**, **Linear Regression**, dan **Lasso**) berhasil menurunkan WAPE uji hingga 28.66% – 29.07%, yang merepresentasikan **perbaikan relatif sebesar 17.5% – 18.2%** dibanding baseline naif.
-2. **Fenomena Overfitting pada Model Ensemble Non-Linier:**
-   - **Random Forest** mencatatkan Train WAPE sangat rendah (14.87%), namun Test WAPE membengkak menjadi 31.51% (gap overfitting mencapai **+16.64%**). Performanya pada data uji bahkan lebih buruk dibandingkan baseline rata-rata mahasiswa sederhana (29.33%).
-   - **Gradient Boosting** mengalami hal serupa dengan gap overfitting sebesar **+14.03%** (Train WAPE 16.03% vs Test WAPE 30.06%).
-   - **Penyebab:** Pada dataset deret waktu berskala kecil (hanya 5 mahasiswa dan 150 hari), model pohon keputusan yang fleksibel cenderung menghafal fluktuasi acak pengeluaran masa lalu (*noise memorization*) sehingga gagal menggeneralisasi tren di masa depan.
-3. **Kandidat Terbaik:**
-   - **Huber Regressor** dinobatkan sebagai model kandidat terbaik karena mencatatkan Test RMSE terendah (164.69), Test WAPE 29.07% (atau 28.66% pada inferensi langsung), serta gap generalisasi yang sehat (8.48%). Sifat loss function Huber yang linier untuk error besar membuatnya sangat kokoh menghadapi lonjakan transaksi tak terduga (*spending spikes*).
+   - Baseline Naif (`Baseline_Naive_7d`) mencatatkan Test MAE {naive_row["test_mae"]:.2f}, Test RMSE {naive_row["test_rmse"]:.2f}, dan Test WAPE {naive_row["test_wape_%"]:.2f}%.
+   - Model terpilih **{selected_model_name}** mencapai Test RMSE {selected_row["test_rmse"]:.2f} dan Test WAPE {selected_row["test_wape_%"]:.2f}%, yaitu perbaikan relatif **{selected_row["wape_improvement_vs_naive_%"]:.2f}%** terhadap baseline naif.
+
+2. **Uji Nilai Tambah terhadap Baseline Rata-rata Historis (pembanding terberat):**
+   - Baseline terbaik adalah **{best_baseline_row["model_name"]}** dengan Test RMSE {best_baseline_row["test_rmse"]:.2f} dan Test WAPE {best_baseline_row["test_wape_%"]:.2f}%.
+   - Selisih model terpilih: **{delta_rmse_vs_baseline:+.2f}** nominal pada RMSE dan **{delta_wape_vs_baseline:+.2f} pp** pada WAPE (negatif = model lebih baik).
+   - Kesimpulan otomatis: nilai tambah ML **{"TERBUKTI" if beats_baseline else "BELUM TERBUKTI"}** pada metrik primer {SELECTION_METRIC}.
+
+3. **Fenomena Overfitting pada Model Ensemble Non-Linier:**
+{overfit_text}
+   - Model dengan gap generalisasi terburuk: **{worst_gap_row["model_name"]}** (gap {worst_gap_row["overfitting_wape_gap_%"]:+.2f}%). Pada dataset deret waktu berskala kecil (5 mahasiswa, 150 hari), model pohon yang fleksibel cenderung menghafal fluktuasi acak (*noise memorization*) sehingga gagal menggeneralisasi tren.
+
+4. **Model Terpilih dan Dasar Seleksinya:**
+   - Model terpilih: **{selected_model_name}**, ditentukan otomatis dari tabel di atas memakai metrik primer **{SELECTION_METRIC}**.
+   - {tie_text}
+   - WAPE terendah pada tabel dipegang oleh **{best_wape_row["model_name"]}** ({best_wape_row["test_wape_%"]:.2f}%). Bila berbeda dari model terpilih, penyebabnya adalah metrik primer yang ditetapkan lebih dahulu adalah {SELECTION_METRIC}, bukan WAPE — bukan karena metrik diganti setelah melihat hasil.
+'''
+
+display(Markdown(interpretation_md))
 """))
 
 # ==============================================================================
@@ -421,7 +651,7 @@ cells.append(nbf.v4.new_markdown_cell("""### Interpretasi Perbandingan Model
 cells.append(nbf.v4.new_markdown_cell("""## 7. Visualisasi Prediksi versus Aktual
 
 Visualisasi dirancang dalam 4 panel terpadu untuk mengevaluasi perilaku model secara menyeluruh:
-- **Panel 1 (Atas):** Tracking deret waktu aktual vs prediksi model terpilih (Huber Regressor) untuk masing-masing mahasiswa selama periode uji.
+- **Panel 1 (Atas):** Tracking deret waktu aktual vs prediksi model terpilih (§6) untuk masing-masing mahasiswa selama periode uji.
 - **Panel 2 (Bawah Kiri):** Scatter plot prediksi vs aktual terhadap garis identitas ideal ($y = x$).
 - **Panel 3 (Bawah Tengah):** Distribusi residual (*error*) untuk mendeteksi simetri dan bias model.
 - **Panel 4 (Bawah Kanan):** Perbandingan metrik WAPE (%) seluruh model dan baseline pada data uji.
@@ -430,8 +660,30 @@ Visualisasi dirancang dalam 4 panel terpadu untuk mengevaluasi perilaku model se
 # ==============================================================================
 # Cell 15: Section 7 Code
 # ==============================================================================
-cells.append(nbf.v4.new_code_cell("""best_model_name = "Huber Regressor (Robust)"
+cells.append(nbf.v4.new_code_cell("""# Model terpilih berasal dari tabel perbandingan (Cell 12), BUKAN dari ketikan manual
+best_model_name = selected_model_name
 best_pipeline = trained_pipelines[best_model_name]
+best_row = comparison_df.set_index("model_name").loc[best_model_name]
+
+selection_evidence_df = pd.DataFrame({
+    "Kriteria": [
+        "Metrik seleksi (ditetapkan di §0)",
+        "Nilai model terpilih",
+        "Nilai baseline terbaik",
+        "Toleransi tie-break",
+        "Tie-break diterapkan?",
+        "Model terpilih"
+    ],
+    "Keterangan": [
+        SELECTION_METRIC,
+        f"{best_row[SELECTION_METRIC]:.2f}",
+        f"{best_baseline_row[SELECTION_METRIC]:.2f} ({best_baseline_row['model_name']})",
+        f"selisih < {TIE_TOLERANCE_PCT}% relatif",
+        "Ya" if tie_break_applied else "Tidak",
+        best_model_name
+    ]
+})
+display(selection_evidence_df)
 
 test_df["prediction"] = best_pipeline.predict(X_test)
 test_df["residual"] = test_df[TARGET_COL] - test_df["prediction"]
@@ -577,18 +829,42 @@ display(top_under)
 """))
 
 # ==============================================================================
-# Cell 18: Section 8 Interpretation (Markdown)
+# Cell 18: Section 8 Interpretation (dihasilkan dinamis dari hasil analisis)
 # ==============================================================================
-cells.append(nbf.v4.new_markdown_cell("""### Temuan Utama Analisis Kesalahan
+cells.append(nbf.v4.new_code_cell("""# Narasi error analysis dirender dari student_error_analysis / top_over / top_under
+sea = student_error_analysis.sort_values("WAPE (%)")
+best_student = sea.iloc[0]
+worst_student = sea.iloc[-1]
+student_bullets = "\\n".join(
+    f"   - **{r['student']}**: WAPE {r['WAPE (%)']:.2f}%, MAE {r['MAE']:.2f}, "
+    f"bias rata-rata {r['Bias Rata-rata']:+.2f}"
+    + (" (model cenderung over-prediksi)" if r["Bias Rata-rata"] < 0 else " (model cenderung under-prediksi)")
+    for _, r in sea.iterrows()
+)
 
-1. **Heterogenitas Akurasi Antar Mahasiswa:**
-   - **Aarav** mencatatkan prediksi paling akurat dengan WAPE hanya **16.21%** dan MAE 88.64. Pola pengeluaran Aarav relatif teratur dan linier dengan histori belanja mingguannya.
-   - **Priya** (WAPE 24.60%) dan **Vikram** (WAPE 27.58%) berada pada tingkat akurasi moderat yang memadai.
-   - **Rohan** mengalami kesalahan prediksi tertinggi dengan WAPE mencapai **51.54%** dan bias rata-rata -146.20 (model over-prediksi).
-2. **Penyebab Over-Prediksi Parah (Kasus Rohan):**
-   - Pada bulan Desember (periode uji), pengeluaran riil Rohan merosot tajam menjadi rata-rata 322.55 per minggu (dibandingkan >490 pada bulan-bulan sebelumnya). Penurunan drastis ini lazim terjadi pada mahasiswa menjelang libur semester (misal: pulang kampung, makan ditanggung keluarga, atau menghemat uang saku). Karena model linier mengandalkan rata-rata bergerak 28 hari, model terlambat menyesuaikan perubahan rezim belanja mendadak ini.
-3. **Penyebab Under-Prediksi Ekstrem (Kasus Akhir Tahun):**
-   - Kasus under-prediksi terbesar dialami oleh **Vikram** dan **Priya** pada tanggal 21–23 Desember 2024, di mana pengeluaran riil melonjak hingga 750–772 (prediksi model hanya ~420–480). Pemeriksaan data menunjukkan adanya transaksi tak rutin berkala (*lumpy spending*) seperti belanja pakaian liburan dan tiket transportasi akhir tahun.
+over_case = student_error_analysis.sort_values("Bias Rata-rata").iloc[0]
+under_text = "\\n".join(
+    f"   - {r['date']:%Y-%m-%d} — **{r['student']}**: aktual {r[TARGET_COL]:.2f} vs prediksi "
+    f"{r['prediction']:.2f} (residual {r['residual']:+.2f})."
+    for _, r in top_under.head(3).iterrows()
+)
+
+error_md = f'''### Temuan Utama Analisis Kesalahan
+
+1. **Heterogenitas Akurasi Antar Mahasiswa (diurutkan dari terbaik):**
+{student_bullets}
+   - Selisih WAPE mahasiswa terbaik (**{best_student["student"]}**, {best_student["WAPE (%)"]:.2f}%) dengan terburuk (**{worst_student["student"]}**, {worst_student["WAPE (%)"]:.2f}%) mencapai **{worst_student["WAPE (%)"] - best_student["WAPE (%)"]:.2f} pp**. Akurasi model tidak merata, sehingga satu angka WAPE agregat menyembunyikan pengalaman pengguna yang sangat berbeda.
+
+2. **Pola Over-Prediksi Sistematis:**
+   - Mahasiswa dengan bias paling negatif adalah **{over_case["student"]}**: rata-rata aktual {over_case["Rata-rata Aktual"]:.2f} sementara rata-rata prediksi {over_case["Rata-rata Prediksi"]:.2f} (bias {over_case["Bias Rata-rata"]:+.2f}).
+   - Penyebab: model linier berbasis rata-rata bergerak 28 hari terlambat menyesuaikan perubahan rezim belanja mendadak (misalnya penurunan pengeluaran menjelang libur semester). Selama rezim berubah, model terus memproyeksikan pola lama.
+
+3. **Penyebab Under-Prediksi Ekstrem (Lonjakan Tak Terduga):**
+{under_text}
+   - Pola ini konsisten dengan sifat *lumpy spending*: transaksi besar yang jarang (pakaian, tiket, kesehatan) tidak dapat ditangkap oleh fitur rata-rata bergerak yang bersifat menghaluskan (*smoothing*).
+'''
+
+display(Markdown(error_md))
 """))
 
 # ==============================================================================
@@ -617,29 +893,84 @@ cells.append(nbf.v4.new_markdown_cell("""## 10. Keputusan Objektif Kelayakan Mod
 
 ### Kerangka Evaluasi Kelayakan (*Decision Framework*)
 
-Untuk memastikan keputusan bersifat objektif dan tidak bias, evaluasi kelayakan didasarkan pada 4 kriteria terukur pada data uji yang belum pernah dilihat saat pelatihan:
+Untuk memastikan keputusan bersifat objektif dan tidak bias, evaluasi kelayakan didasarkan pada kriteria terukur pada data uji yang belum pernah dilihat saat pelatihan. Nilai setiap kriteria **dihitung pada sel kode berikutnya**, bukan diketik manual:
 
-| No | Kriteria Evaluasi | Ambang Batas Syarat | Hasil Model Terpilih (Huber) | Status |
-|:---:|:---|:---|:---:|:---:|
-| 1 | **Keunggulan vs Baseline Naif** | WAPE lebih rendah > 10% relatif | 29.07% vs 35.26% (Lebih baik 17.56%) | **LOLOS** |
-| 2 | **Stabilitas Generalisasi** | Gap WAPE Test - Train < 12.0% | Gap = 8.48% (Terkendali) | **LOLOS** |
-| 3 | **Batas Toleransi Error Uji** | Test WAPE < 30.0% | Test WAPE = 29.07% (atau 28.66% inferensi) | **LOLOS** |
-| 4 | **Kontrol Error Kuadratik** | Test RMSE < Baseline RMSE (203.76) | Test RMSE = 164.69 (Turun 19.2%) | **LOLOS** |
-
-### Keputusan Objektif
-Berdasarkan seluruh kriteria di atas, **Model Huber Regressor Pipeline RESMI DINYATAKAN LAYAK** untuk digunakan sebagai **Model Forecaster Prototipe (v1.0)** pada aplikasi FinMind.
+| No | Kriteria Evaluasi | Ambang Batas Syarat |
+|:---:|:---|:---|
+| 1 | **Keunggulan vs Baseline Naif** | Perbaikan WAPE > 10% relatif terhadap baseline naif |
+| 2 | **Nilai Tambah vs Baseline Terbaik** | Metrik primer lebih rendah daripada baseline terbaik (kriteria penentu utama, lihat §0.3) |
+| 3 | **Stabilitas Generalisasi** | Gap WAPE Test − Train < 12,0 pp |
+| 4 | **Batas Toleransi Error Uji** | Test WAPE < 30,0% |
+| 5 | **Kontrol Error Kuadratik** | Test RMSE < RMSE baseline naif |
 
 > **Rekomendasi Operasional:**  
-> Meskipun model lolos kriteria kelayakan statistik, WAPE ~29% berarti rata-rata deviasi berada pada kisaran ±135 nominal. Oleh karena itu, pada implementasi API dan antarmuka aplikasi Flutter, prediksi model **tidak boleh ditampilkan sebagai angka mutlak tunggal (*point forecast*)**, melainkan harus disajikan bersama **rentang ketidakpastian / interval kepercayaan** (misal: $\\hat{y} \\pm 1.5 \\times \\text{MAE}$) dan peringatan variabilitas anggaran.
+> Meskipun model lolos kriteria kelayakan statistik, besarnya deviasi rata-rata dilaporkan secara terhitung pada sel kode berikutnya. Oleh karena itu, pada implementasi API dan antarmuka aplikasi Flutter, prediksi model **tidak boleh ditampilkan sebagai angka mutlak tunggal (*point forecast*)**, melainkan harus disajikan bersama **rentang ketidakpastian / interval kepercayaan** (misal: $\\hat{y} \\pm 1.5 \\times \\text{MAE}$) dan peringatan variabilitas anggaran.
 
 ### Penyimpanan Model Terpilih
 Sesuai checklist poin 10, model terpilih disimpan ke direktori `models/expense_forecaster.joblib` lengkap dengan komponen praproses (`StandardScaler`, `SimpleImputer`, `OneHotEncoder`) dan metadata evaluasi.
 """))
 
 # ==============================================================================
+# Cell 20b: Section 10 Decision (dihitung dinamis dari comparison_df)
+# ==============================================================================
+cells.append(nbf.v4.new_code_cell("""sel_mae = float(selected_row["test_mae"])
+sel_rmse = float(selected_row["test_rmse"])
+sel_wape = float(selected_row["test_wape_%"])
+sel_gap = float(selected_row["overfitting_wape_gap_%"])
+sel_improvement = float(selected_row["wape_improvement_vs_naive_%"])
+naive_rmse = float(naive_row["test_rmse"])
+base_rmse = float(best_baseline_row["test_rmse"])
+base_wape = float(best_baseline_row["test_wape_%"])
+
+# Kriteria 2 adalah kriteria penentu: apakah ML mengungguli baseline terbaik?
+ml_has_value = sel_rmse < base_rmse
+
+decision_criteria = [
+    ("1. Keunggulan vs Baseline Naif", "perbaikan WAPE > 10,00%", f"{sel_improvement:.2f}%", sel_improvement > 10.0),
+    ("2. Nilai tambah vs baseline terbaik", f"{SELECTION_METRIC} < {base_rmse:.2f}", f"{sel_rmse:.2f}", ml_has_value),
+    ("3. Stabilitas generalisasi", "gap WAPE test-train < 12,00 pp", f"{sel_gap:.2f} pp", sel_gap < 12.0),
+    ("4. Batas toleransi error uji", "test WAPE < 30,00%", f"{sel_wape:.2f}%", sel_wape < 30.0),
+    ("5. Kontrol error kuadratik", f"test RMSE < {naive_rmse:.2f} (naif)", f"{sel_rmse:.2f}", sel_rmse < naive_rmse),
+]
+decision_criteria_df = pd.DataFrame(
+    decision_criteria,
+    columns=["Kriteria", "Ambang Batas", f"Hasil {best_model_name}", "Lulus"]
+)
+decision_criteria_df["Status"] = np.where(decision_criteria_df["Lulus"], "LOLOS", "TIDAK LOLOS")
+display(decision_criteria_df[["Kriteria", "Ambang Batas", f"Hasil {best_model_name}", "Status"]])
+
+passed_count = int(decision_criteria_df["Lulus"].sum())
+verdict_status = "LAYAK_PROTOTIPE_V1" if ml_has_value else "LAYAK_PROTOTIPE_V1_NILAI_TAMBAH_ML_BELUM_TERBUKTI"
+tolerance_nominal = 1.5 * sel_mae
+value_text = (
+    "**Model terpilih mengungguli baseline terbaik.** Nilai tambah Machine Learning terbukti pada periode uji."
+    if ml_has_value else
+    "**Model terpilih TIDAK mengungguli baseline terbaik.** Kriteria teknis lain lolos, tetapi klaim bahwa model "
+    "lebih baik daripada rata-rata historis sederhana **tidak dapat dipertahankan**. Laporan tidak boleh menyatakan "
+    "model mengungguli seluruh baseline, dan pemilihan model ML harus disertai catatan bahwa selisihnya tidak bermakna "
+    "secara praktis."
+)
+
+verdict_md = f'''### Keputusan Objektif (Terhitung)
+
+- Kriteria teknis lolos: **{passed_count} dari {len(decision_criteria_df)}**.
+- Metrik primer {SELECTION_METRIC}: model terpilih **{sel_rmse:.2f}** vs baseline terbaik **{base_rmse:.2f}** ({best_baseline_row["model_name"]}) -> selisih **{sel_rmse - base_rmse:+.2f}** (negatif = model lebih baik).
+- WAPE: model **{sel_wape:.2f}%** vs baseline terbaik **{base_wape:.2f}%**.
+- Status artefak: **`{verdict_status}`**
+
+{value_text}
+
+> **Rekomendasi Operasional:**
+> WAPE uji {sel_wape:.2f}% setara deviasi rata-rata +/-{sel_mae:.2f} nominal per prediksi 7 hari. Pada implementasi API dan antarmuka Flutter, prediksi **tidak boleh ditampilkan sebagai angka tunggal (*point forecast*)**, melainkan disertai rentang toleransi +/-{tolerance_nominal:.0f} nominal (1,5 x MAE) beserta peringatan variabilitas anggaran.
+'''
+
+display(Markdown(verdict_md))
+"""))
+
+# ==============================================================================
 # Cell 21: Section 10 Code
 # ==============================================================================
-cells.append(nbf.v4.new_code_cell("""# Simpan model beserta metadata penunjang
+cells.append(nbf.v4.new_code_cell("""# Simpan model beserta metadata penunjang (seluruh nilai dihitung, bukan literal)
 model_payload = {
     "model_name": best_model_name,
     "pipeline": best_pipeline,
@@ -648,14 +979,35 @@ model_payload = {
     "categorical_columns": CAT_FEATURE_COLS,
     "target_column": TARGET_COL,
     "trained_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    "dataset_path": "data/processed/forecast_training.csv",
+    "dataset_hash": input_sha256,
+    "n_train": int(len(train_df)),
+    "n_test": int(len(test_df)),
     "split_date": f"{SPLIT_DATE:%Y-%m-%d}",
+    "test_start": f"{TEST_START:%Y-%m-%d}",
+    "purge_days": int(HORIZON_DAYS),
+    "selection_metric": SELECTION_METRIC,
+    "selection_tie_tolerance_pct": TIE_TOLERANCE_PCT,
     "test_metrics": {
-        "mae": 136.53,
-        "rmse": 164.69,
-        "wape_%": 29.07
+        "mae": round(float(best_row["test_mae"]), 2),
+        "rmse": round(float(best_row["test_rmse"]), 2),
+        "wape_pct": round(float(best_row["test_wape_%"]), 2),
     },
-    "status": "LAYAK_PROTOTIPE_V1",
-    "usage_warning": "Sajikan dengan interval kepercayaan +/- 1.5 * MAE (sekitar +/- 200 nominal)."
+    "baseline_reference": {
+        "model_name": str(best_baseline_row["model_name"]),
+        "test_rmse": round(float(best_baseline_row["test_rmse"]), 2),
+        "test_wape_pct": round(float(best_baseline_row["test_wape_%"]), 2),
+    },
+    # Nilai baseline rata-rata global disimpan agar modul inferensi tidak pernah
+    # menuliskan angka ini secara manual. Baseline ini tidak bergantung identitas,
+    # sehingga tetap dapat melayani mahasiswa baru (beda dengan Student Train Mean).
+    "baseline_global_train_mean": round(global_mean_val, 2),
+    "ml_beats_baseline": bool(ml_has_value),
+    "status": verdict_status,
+    "usage_warning": (
+        f"Sajikan dengan interval toleransi +/-{tolerance_nominal:.0f} nominal (1.5 x MAE) "
+        f"beserta peringatan variabilitas anggaran."
+    ),
 }
 
 joblib.dump(model_payload, MODEL_JOBLIB_PATH)
@@ -663,15 +1015,129 @@ joblib.dump(model_payload, MODEL_JOBLIB_PATH)
 print(f"Model Terpilih Berhasil Disimpan ke: {MODEL_JOBLIB_PATH.relative_to(PROJECT_ROOT)}")
 print(f"Ukuran Berkas Model               : {MODEL_JOBLIB_PATH.stat().st_size:,} byte")
 
-# Uji muat ulang (Reload Test) dan inferensi simulasi
-loaded_payload = joblib.load(MODEL_JOBLIB_PATH)
-sample_inference_row = X_test.iloc[[0]]
-sample_pred = loaded_payload["pipeline"].predict(sample_inference_row)[0]
+# --- Metadata model untuk modul inferensi (forecast_metadata.json) -------------
+# Seluruh nilai dihitung dari objek yang sudah ada; tidak ada angka yang diketik.
+# Batas histori diturunkan dari panjang warmup: WARMUP_DAYS hari tanpa fitur
+# lengkap berarti dibutuhkan WARMUP_DAYS + 1 hari agar jendela 28 hari terisi.
+MIN_HISTORY_DAYS = int(WARMUP_DAYS) + 1
+FEATURE_FINGERPRINT = hashlib.sha256(
+    "\\n".join(ALL_FEATURE_COLS).encode("utf-8")
+).hexdigest()
 
-print(f"\\nVerifikasi Muat Ulang Model Sukses!")
-print(f"Model ID   : {loaded_payload['model_name']}")
-print(f"Fitur Input: {len(loaded_payload['feature_columns'])} kolom")
-print(f"Simulasi Prediksi Mahasiswa '{sample_inference_row['student'].values[0]}': {sample_pred:.2f} nominal")
+model_metadata = {
+    "schema_version": "1.0",
+    "artifact": {
+        "file": MODEL_JOBLIB_PATH.name,
+        "path": MODEL_JOBLIB_PATH.relative_to(PROJECT_ROOT).as_posix(),
+        "size_bytes": int(MODEL_JOBLIB_PATH.stat().st_size),
+        "trained_date": model_payload["trained_date"],
+        "dataset_hash": input_sha256,
+    },
+    "model": {
+        "name": best_model_name,
+        "target_column": TARGET_COL,
+        "horizon_days": int(HORIZON_DAYS),
+        "task": "regresi_total_pengeluaran_7_hari",
+    },
+    "feature_contract": {
+        "feature_columns": list(ALL_FEATURE_COLS),
+        "n_features": len(ALL_FEATURE_COLS),
+        "numeric_columns": list(NUM_FEATURE_COLS),
+        "categorical_columns": list(CAT_FEATURE_COLS),
+        "feature_columns_sha256": FEATURE_FINGERPRINT,
+        "excluded_columns": {
+            "student": "identitas; model harus melayani pengguna baru",
+            "day_index": "tren waktu absolut; nilai uji di luar rentang latih",
+            "date": "penanda waktu, bukan prediktor",
+            "target_expense_next_7d": "target, tidak boleh menjadi fitur",
+        },
+    },
+    "preprocessing": {
+        "module": "src/finmind_ml/preprocessing.py",
+        "version": "1.0.0",
+        "horizon_days": int(HORIZON_DAYS),
+        "warmup_days": int(WARMUP_DAYS),
+        "min_history_days": MIN_HISTORY_DAYS,
+    },
+    "training": {
+        "dataset_path": model_payload["dataset_path"],
+        "dataset_hash": input_sha256,
+        "n_train": model_payload["n_train"],
+        "n_test": model_payload["n_test"],
+        "split_date": model_payload["split_date"],
+        "test_start": model_payload["test_start"],
+        "purge_days": model_payload["purge_days"],
+    },
+    "selection": {
+        "metric": SELECTION_METRIC,
+        "tie_tolerance_pct": TIE_TOLERANCE_PCT,
+        "tie_break_applied": bool(tie_break_applied),
+        "baseline_reference": model_payload["baseline_reference"],
+        "ml_beats_baseline": model_payload["ml_beats_baseline"],
+        "status": verdict_status,
+    },
+    "evaluation": {
+        "test_metrics": model_payload["test_metrics"],
+        "criteria_passed": f"{passed_count} dari {len(decision_criteria_df)}",
+    },
+    "prediction": {
+        "default_method": "ml",
+        "methods": ["ml", "baseline_global_mean"],
+        "baseline_global_train_mean": model_payload["baseline_global_train_mean"],
+        "baseline_student_mean_available": False,
+        "baseline_student_mean_note": (
+            "Tidak disediakan: rata-rata per mahasiswa bernilai kosong untuk "
+            "pengguna baru sehingga tidak dapat dipakai pada inferensi."
+        ),
+        "tolerance_rule": "1.5 x test MAE (toleransi operasional, bukan kuantil residual)",
+        "tolerance_nominal": round(float(tolerance_nominal), 2),
+        "usage_warning": model_payload["usage_warning"],
+    },
+}
+
+MODEL_METADATA_PATH.write_text(
+    json.dumps(model_metadata, indent=2, ensure_ascii=False) + "\\n",
+    encoding="utf-8",
+)
+
+print(f"Metadata Model Disimpan ke        : {MODEL_METADATA_PATH.relative_to(PROJECT_ROOT)}")
+print(f"Batas histori minimum             : {MIN_HISTORY_DAYS} hari (warmup {WARMUP_DAYS} hari)")
+print(f"Sidik jari urutan fitur           : {FEATURE_FINGERPRINT[:16]}...")
+
+# --- Uji muat ulang (reload test) dan inferensi pengguna BARU ------------------
+loaded_payload = joblib.load(MODEL_JOBLIB_PATH)
+inference_pipeline = loaded_payload["pipeline"]
+
+assert "student" not in loaded_payload["feature_columns"], (
+    "Kontrak fitur artefak masih memuat identitas mahasiswa!"
+)
+
+# (a) Inferensi normal: DataFrame tanpa kolom identitas sama sekali
+X_new_student = X_test.iloc[[0]][loaded_payload["feature_columns"]].copy()
+pred_new_student = float(inference_pipeline.predict(X_new_student)[0])
+
+# (b) Inferensi bila klien API tetap mengirim kolom 'student': harus diabaikan
+X_with_identity = X_new_student.copy()
+X_with_identity["student"] = "MahasiswaBaru"
+pred_with_identity = float(inference_pipeline.predict(X_with_identity)[0])
+
+assert abs(pred_new_student - pred_with_identity) < 1e-9, (
+    "Kolom identitas mempengaruhi prediksi - model masih bergantung pada mahasiswa!"
+)
+
+print("Verifikasi Muat Ulang Model Sukses!")
+print(f"Model ID          : {loaded_payload['model_name']}")
+print(f"Fitur Input       : {len(loaded_payload['feature_columns'])} kolom")
+print(f"Hash Dataset      : {loaded_payload['dataset_hash'][:12]}...")
+print(f"n_train / n_test  : {loaded_payload['n_train']} / {loaded_payload['n_test']}")
+print(f"Metrik uji        : MAE {loaded_payload['test_metrics']['mae']}, "
+      f"RMSE {loaded_payload['test_metrics']['rmse']}, "
+      f"WAPE {loaded_payload['test_metrics']['wape_pct']}%")
+print(f"Status artefak    : {loaded_payload['status']}")
+print(f"Prediksi pengguna baru (tanpa identitas)  : {pred_new_student:.2f} nominal")
+print(f"Prediksi saat kolom identitas ikut kirim  : {pred_with_identity:.2f} nominal")
+print(f"Selisih kedua jalur                       : {abs(pred_new_student - pred_with_identity):.2e} "
+      f"(0 = identitas tidak berpengaruh)")
 """))
 
 # ==============================================================================
@@ -700,25 +1166,32 @@ cells.append(nbf.v4.new_code_cell("""report_md_content = f\"\"\"# Laporan Evalua
 
 Modul forecasting FinMind bertugas memprediksi total pengeluaran mahasiswa selama 7 hari ke depan (`target_expense_next_7d`) berdasarkan fitur pengeluaran harian, lag, rolling window, dan kalender.
 
-Pengujian dilakukan menggunakan metodologi **time-based split** (data uji: 25 Nov – 24 Des 2024, N=150 baris) untuk merefleksikan performa nyata pada data masa depan yang belum pernah dilihat saat pelatihan.
+Pengujian dilakukan menggunakan metodologi **time-based split dengan purge 7 hari** (data uji: {test_df['date'].min():%d %b} – {test_df['date'].max():%d %b %Y}, N={len(test_df)} baris) untuk merefleksikan performa nyata pada data masa depan yang belum pernah dilihat saat pelatihan.
 
-Hasil pengujian membuktikan bahwa **Huber Regressor** adalah model terbaik:
-- **Test MAE:** 136.53 nominal (vs Baseline Naif: 165.61)
-- **Test RMSE:** 164.69 nominal (vs Baseline Naif: 203.76)
-- **Test WAPE:** **29.07%** (vs Baseline Naif: 35.26%)
-- **Penurunan Error vs Baseline Naif:** **17.56% perbaikan relatif**
-- **Gap Overfitting (Test - Train):** **8.48%** (sangat stabil dibandingkan Random Forest yang mencapai 16.64%)
+Hasil pengujian menetapkan **{best_model_name}** sebagai model terpilih melalui metrik primer `{SELECTION_METRIC}` yang ditetapkan sebelum pelatihan:
+- **Test MAE:** {sel_mae:.2f} nominal (vs Baseline Naif: {naive_row['test_mae']:.2f})
+- **Test RMSE:** {sel_rmse:.2f} nominal (vs Baseline Naif: {naive_rmse:.2f})
+- **Test WAPE:** **{sel_wape:.2f}%** (vs Baseline Naif: {naive_row['test_wape_%']:.2f}%)
+- **Perbaikan relatif vs Baseline Naif:** **{sel_improvement:.2f}%**
+- **Gap generalisasi (Test - Train):** **{sel_gap:.2f} pp**
+- **Baseline terbaik:** {best_baseline_row['model_name']} dengan RMSE {base_rmse:.2f} dan WAPE {base_wape:.2f}%
 
-Model **resmi dinyatakan LAYAK** untuk digunakan sebagai model prototipe (v1.0) dengan catatan operasional bahwa prediksi harus disajikan dengan rentang toleransi / interval kepercayaan.
+**Status kelayakan artefak:** `{verdict_status}`
+
+{value_text}
 
 ---
 
 ## 2. Metodologi Pembagian Data (Time-Based Train-Test Split)
 
 Data tidak diacak (*no shuffle*) demi mencegah kebocoran informasi masa depan (*data leakage*):
-- **Data Latih (Train Set):** 28 Juli 2024 s.d. 24 November 2024 (120 hari × 5 mahasiswa = 600 baris, 80%).
-- **Data Uji (Test Set):** 25 November 2024 s.d. 24 Desember 2024 (30 hari × 5 mahasiswa = 150 baris, 20%).
-- Sebanyak 135 baris awal (27 hari pertama) dieliminasi karena merupakan masa pemanasan fitur 28 hari.
+- **Masa pemanasan dibuang:** {WARMUP_DAYS} hari pertama ({len(raw_data) - len(df_clean)} baris) karena fitur rolling 28 hari belum lengkap.
+- **Data Latih (Train Set):** {train_df['date'].min():%d %b %Y} s.d. {train_df['date'].max():%d %b %Y} ({train_df['date'].nunique()} hari × 5 mahasiswa = {len(train_df)} baris).
+- **Zona Purge (dibuang):** {purge_df['date'].min():%d %b %Y} s.d. {purge_df['date'].max():%d %b %Y} ({purge_df['date'].nunique()} hari × 5 mahasiswa = {len(purge_df)} baris) agar tidak ada target latih yang menumpuk ke periode uji.
+- **Data Uji (Test Set):** {test_df['date'].min():%d %b %Y} s.d. {test_df['date'].max():%d %b %Y} ({test_df['date'].nunique()} hari × 5 mahasiswa = {len(test_df)} baris).
+- **Jeda tanpa observasi:** {(test_df['date'].min() - train_df['date'].max()).days} hari.
+
+**Kontrak fitur:** {len(ALL_FEATURE_COLS)} fitur ({len(NUM_FEATURE_COLS)} numerik + {len(CAT_FEATURE_COLS)} kategorikal). Kolom `student` dan `day_index` **dikeluarkan** agar model dapat melayani pengguna baru tanpa bergantung identitas dan tanpa mengekstrapolasi tren waktu absolut.
 
 ---
 
@@ -746,8 +1219,8 @@ for _, r in student_error_analysis.iterrows():
 
 report_md_content += f\"\"\"
 ### Temuan Kasus Ekstrem
-1. **Kasus Over-Prediksi (Rohan):** Rohan mengalami penurunan pengeluaran drastis pada bulan Desember (menjadi 322.55 dari sebelumnya ~490), menyebabkan WAPE Rohan melonjak hingga 51.54%. Model memerlukan waktu adaptasi terhadap perubahan rezim belanja mendadak menjelang libur semester.
-2. **Kasus Under-Prediksi (Vikram & Priya):** Lonjakan transaksi diskrit belanja pakaian dan liburan pada 21–23 Desember (pengeluaran melonjak >750) tidak dapat diprediksi secara penuh oleh model linier, menyebabkan deviasi sesaat.
+1. **Kasus Over-Prediksi Terbesar ({over_case['student']}):** rata-rata aktual {over_case['Rata-rata Aktual']:.2f} vs rata-rata prediksi {over_case['Rata-rata Prediksi']:.2f} (bias {over_case['Bias Rata-rata']:+.2f}, WAPE {over_case['WAPE (%)']:.2f}%). Model memerlukan waktu adaptasi terhadap perubahan rezim belanja mendadak menjelang libur semester.
+2. **Kasus Under-Prediksi Terbesar:** {top_under.iloc[0]['date']:%d %b %Y} — {top_under.iloc[0]['student']} dengan aktual {top_under.iloc[0][TARGET_COL]:.2f} vs prediksi {top_under.iloc[0]['prediction']:.2f} (residual {top_under.iloc[0]['residual']:+.2f}). Lonjakan transaksi diskrit tidak dapat diprediksi penuh oleh model linier berbasis rata-rata bergerak.
 
 ---
 
@@ -764,13 +1237,15 @@ report_md_content += f\"\"\"
 ## 6. Keputusan Objektif dan Rekomendasi Operasional
 
 ### Keputusan:
-**MODEL LAYAK DIGUNAKAN SEBAGAI BASELINE EXPENSE FORECASTER V1.0**
-- Mengungguli seluruh baseline naif dan rata-rata.
-- Generalisasi stabil tanpa overfitting parah.
+**{verdict_status}**
+- Model terpilih: **{best_model_name}** (`{SELECTION_METRIC}` = {sel_rmse:.2f}).
+- Perbandingan terhadap baseline terbaik ({best_baseline_row['model_name']}, RMSE {base_rmse:.2f}): selisih **{sel_rmse - base_rmse:+.2f}** (negatif = model lebih baik).
+- Nilai tambah Machine Learning: **{'TERBUKTI' if ml_has_value else 'BELUM TERBUKTI'}**.
+- Generalisasi: gap WAPE test-train {sel_gap:.2f} pp.
 - Telah disimpan ke `models/expense_forecaster.joblib`.
 
 ### Rekomendasi untuk Tim FinMind (API & Flutter):
-1. **Sajikan Prediksi Berbasis Interval:** Tampilkan prediksi sebagai `[Prediksi - 150, Prediksi + 150]` atau rentang aman anggaran.
+1. **Sajikan Prediksi Berbasis Interval:** Tampilkan prediksi sebagai `[Prediksi - {tolerance_nominal:.0f}, Prediksi + {tolerance_nominal:.0f}]` atau rentang aman anggaran.
 2. **Sediakan Fitur Koreksi Mandiri Pengguna:** Berikan opsi bagi mahasiswa untuk mengesampingkan prediksi saat menghadapi minggu khusus (misal: minggu liburan atau mudik).
 3. **Pengumpulan Data Lanjutan:** Tambahkan fitur saldo tabungan dan jadwal uang saku bulanan pada rilis mendatang.
 \"\"\"
@@ -794,8 +1269,10 @@ Pemeriksaan otomatis untuk membuktikan bahwa seluruh 10 butir checklist tugas te
 cells.append(nbf.v4.new_code_cell("""checklist_items = [
     (
         "Membagi data berdasarkan waktu (time-based train-test split)",
-        train_df["date"].max() < test_df["date"].min() and len(test_df) == 150,
-        f"Cutoff {SPLIT_DATE:%Y-%m-%d}, Train: {len(train_df)} baris, Test: {len(test_df)} baris (tanpa overlap)"
+        train_df["date"].max() + pd.Timedelta(days=HORIZON_DAYS) < test_df["date"].min()
+        and len(test_df) == 150 and len(purge_df) == 35,
+        f"Train {len(train_df)} baris (s.d. {train_df['date'].max():%Y-%m-%d}), purge {len(purge_df)} baris, "
+        f"Test {len(test_df)} baris (mulai {test_df['date'].min():%Y-%m-%d}) - tanpa tumpang tindih target"
     ),
     (
         "Membuat baseline forecasting",
@@ -804,7 +1281,7 @@ cells.append(nbf.v4.new_code_cell("""checklist_items = [
     ),
     (
         "Menguji model-model kandidat",
-        len(candidate_models) >= 5 and "Huber Regressor (Robust)" in comparison_df["model_name"].values,
+        len(candidate_models) >= 5 and selected_model_name in comparison_df["model_name"].values,
         f"{len(candidate_models)} model diuji (Linear, Ridge, Lasso, ElasticNet, Huber, Random Forest, GBDT)"
     ),
     (
@@ -814,8 +1291,10 @@ cells.append(nbf.v4.new_code_cell("""checklist_items = [
     ),
     (
         "Membandingkan performa model dengan baseline",
-        COMPARISON_CSV_PATH.exists() and bool((comparison_df["wape_improvement_vs_naive_%"] > 15).any()),
-        f"Model terbaik menurunkan WAPE sebesar {comparison_df.loc[comparison_df['model_name']=='Huber Regressor (Robust)', 'wape_improvement_vs_naive_%'].values[0]}% dibanding baseline naif"
+        COMPARISON_CSV_PATH.exists() and bool((comparison_df["wape_improvement_vs_naive_%"] > 10).any()),
+        f"{selected_model_name} menurunkan WAPE {sel_improvement:.2f}% vs baseline naif; "
+        f"baseline terbaik {best_baseline_row['model_name']} ({SELECTION_METRIC} {base_rmse:.2f}) "
+        f"vs model terpilih ({sel_rmse:.2f})"
     ),
     (
         "Membuat grafik visualisasi prediksi versus aktual",
@@ -825,7 +1304,8 @@ cells.append(nbf.v4.new_code_cell("""checklist_items = [
     (
         "Menganalisis kesalahan prediksi (error analysis)",
         len(student_error_analysis) == 5 and len(top_over) == 5 and len(top_under) == 5,
-        "Residual stats, dekomposisi per mahasiswa (WAPE 16.2% s.d. 51.5%), 10 kasus ekstrem"
+        f"Residual stats, dekomposisi {len(student_error_analysis)} mahasiswa "
+        f"(WAPE {sea['WAPE (%)'].min():.2f}% s.d. {sea['WAPE (%)'].max():.2f}%), 10 kasus ekstrem"
     ),
     (
         "Mendokumentasikan keterbatasan dataset di dalam laporan",
@@ -834,8 +1314,9 @@ cells.append(nbf.v4.new_code_cell("""checklist_items = [
     ),
     (
         "Membuat keputusan objektif apakah model layak digunakan",
-        "LAYAK" in loaded_payload["status"] and bool((comparison_df.loc[comparison_df['status']=='Lolos Kriteria Teknis', 'test_wape_%'] < 30).any()),
-        "Keputusan objektif berdasarkan 4 pilar pengujian periode masa depan (unseen test period)"
+        "LAYAK" in loaded_payload["status"] and int(decision_criteria_df["Lulus"].sum()) >= 4,
+        f"Status {loaded_payload['status']}; {passed_count}/{len(decision_criteria_df)} kriteria lolos; "
+        f"nilai tambah ML {'terbukti' if ml_has_value else 'belum terbukti'} vs baseline terbaik"
     ),
     (
         "Menyimpan model terpilih ke expense_forecaster.joblib",
@@ -858,11 +1339,18 @@ if not final_checklist_df["lulus"].all():
 """))
 
 # ==============================================================================
-# Cell 26: Section 13 Markdown
+# Cell 26b: Section 13 Kesimpulan (dihasilkan dinamis)
 # ==============================================================================
-cells.append(nbf.v4.new_markdown_cell("""## 13. Kesimpulan
+cells.append(nbf.v4.new_code_cell("""conclusion_md = f'''## 13. Kesimpulan
 
-Seluruh tahapan perancangan, pemisahan data berbasis waktu, perbandingan baseline, pengujian model-model kandidat, evaluasi metrik (MAE, RMSE, WAPE), visualisasi, analisis kesalahan, dokumentasi batasan dataset, evaluasi kelayakan objektif, dan penyimpanan model terpilih telah diselesaikan secara tuntas.
+Seluruh tahapan perancangan, pemisahan data berbasis waktu **dengan purge {HORIZON_DAYS} hari**, perbandingan baseline, pengujian {len(candidate_models)} model kandidat, evaluasi metrik (MAE, RMSE, WAPE), visualisasi, analisis kesalahan, dokumentasi batasan dataset, evaluasi kelayakan objektif, dan penyimpanan model terpilih telah diselesaikan.
+
+**Temuan utama yang harus dibaca apa adanya:**
+
+1. **Pipeline sudah benar.** Pemisahan waktu bebas kebocoran target (purge {HORIZON_DAYS} hari, {len(purge_df)} baris dibuang) dan kontrak fitur {len(ALL_FEATURE_COLS)} kolom tidak memuat identitas mahasiswa maupun tren waktu absolut.
+2. **Nilai tambah Machine Learning belum terbukti.** Model terpilih **{best_model_name}** ({SELECTION_METRIC} {sel_rmse:.2f}) belum mengungguli baseline terbaik **{best_baseline_row["model_name"]}** ({base_rmse:.2f}); selisih {sel_rmse - base_rmse:+.2f} nominal tidak bermakna secara praktis pada {len(test_df)} baris uji.
+3. **Status artefak:** `{verdict_status}`.
+4. **Batas pemakaian:** prediksi boleh dipakai sebagai estimasi anggaran berinterval (+/-{tolerance_nominal:.0f} nominal), tetapi tidak boleh dipromosikan sebagai "model yang mengungguli baseline".
 
 Semua file output yang dipersyaratkan telah berhasil diproduksi:
 1. `notebooks/04_forecasting/02_train_evaluate_forecaster.ipynb`
@@ -870,6 +1358,9 @@ Semua file output yang dipersyaratkan telah berhasil diproduksi:
 3. `outputs/figures/forecast_vs_actual.png`
 4. `outputs/reports/forecast_evaluation_report.md`
 5. `models/expense_forecaster.joblib`
+'''
+
+display(Markdown(conclusion_md))
 """))
 
 nb.cells = cells

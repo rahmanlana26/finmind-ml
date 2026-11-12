@@ -36,6 +36,19 @@ findmind-ml/
 │   │   └── 03_prepare_daily_features.ipynb
 │   └── 03_clustering/
 │       └── 02_expenses_kmeans_experiments.ipynb
+├── notebooks/04_forecasting/
+│   ├── 01_build_forecast_dataset.ipynb
+│   └── 02_train_evaluate_forecaster.ipynb
+├── models/
+│   ├── expense_forecaster.joblib          # Artefak model terpilih (dibuat notebook 04)
+│   └── forecast_metadata.json             # Metadata fitur & konfigurasi inferensi
+├── src/
+│   └── finmind_ml/
+│       ├── preprocessing.py               # Transaksi -> agregasi harian -> fitur model
+│       └── forecasting.py                 # Muat artefak + hasilkan prediksi 7 hari
+├── scripts/
+│   ├── predict_forecast.py                # Prediksi dari terminal tanpa notebook
+│   └── verify_pipeline_parity.py          # Bukti fitur modul = fitur training
 ├── outputs/
 │   ├── figures/                           # Visualisasi
 │   ├── metrics/                           # Metrik evaluasi
@@ -205,6 +218,52 @@ membaca `data/raw/expenses.csv` dan menghasilkan
 `find_project_root()` untuk menemukan folder proyek, jadi dapat dijalankan dari
 direktori mana pun selama `data/raw/expenses.csv` tersedia.
 
+## Menjalankan Prediksi dari Terminal (Tanpa Notebook)
+
+Model yang sudah dilatih dapat dipakai langsung dari terminal melalui modul
+`src/finmind_ml/` dan skrip `scripts/predict_forecast.py`. Jalankan dari
+direktori utama `findmind-ml/`:
+
+```powershell
+# Seluruh mahasiswa, model ML terpilih, tanggal terakhir pada data
+python scripts/predict_forecast.py
+
+# Satu mahasiswa pada tanggal tertentu
+python scripts/predict_forecast.py --student Aarav --as-of 2024-12-01
+
+# Pembanding baseline rata-rata global
+python scripts/predict_forecast.py --method baseline_global_mean
+```
+
+Hasil ditulis ke `outputs/metrics/forecast_inference_example.csv` dengan kolom
+`prediction_date`, `window_start`, `window_end`, `student`, `method`,
+`predicted_total_expense_7d`, `lower_bound`, `upper_bound`, `history_days`, dan
+`status`.
+
+Kode keluar skrip: `0` berhasil, `1` kesalahan lain (artefak/metadata hilang),
+`2` input transaksi tidak valid, `3` riwayat belum cukup (kurang dari 28 hari).
+
+| Modul | Tanggung jawab |
+| --- | --- |
+| `finmind_ml.preprocessing` | Validasi transaksi, agregasi harian, fitur histori, dataset training, fitur inferensi |
+| `finmind_ml.forecasting` | Memuat artefak dan metadata, memeriksa kontrak 35 fitur, menghasilkan prediksi beserta rentang toleransi |
+
+Batas riwayat minimum 28 hari diturunkan dari jendela bergulir terpanjang
+(`expense_sum_28d`). Prediksi ditolak bila riwayat lebih pendek karena fitur
+histori masih kosong. Rentang `lower_bound`/`upper_bound` adalah toleransi
+operasional `1,5 x MAE` data uji, bukan interval kepercayaan statistik.
+
+Untuk membuktikan modul menghasilkan fitur yang identik dengan training:
+
+```powershell
+python scripts/verify_pipeline_parity.py
+```
+
+Skrip tersebut membangun ulang rantai praproses dari `data/raw/expenses.csv`
+lalu membandingkannya sel per sel dengan `data/processed/*.csv` (selisih harus
+`0.000e+00`), memeriksa urutan 35 kolom fitur terhadap artefak dan metadata,
+serta memastikan prediksi modul sama dengan prediksi yang tercatat pada notebook.
+
 ## Kebijakan .gitignore
 
 - `.venv/` diabaikan karena dapat dibuat ulang dari `requirements.txt`.
@@ -216,6 +275,9 @@ direktori mana pun selama `data/raw/expenses.csv` tersedia.
 - Gambar dan metrik di `outputs/` diabaikan karena dihasilkan otomatis oleh
   notebook; laporan di `outputs/reports/` tetap dapat di-commit bila perlu
   dibagikan.
+- `outputs/metrics/**/*.csv` diabaikan, kecuali
+  `outputs/metrics/forecast_inference_example.csv` yang sengaja dilacak sebagai
+  contoh keluaran inferensi pada dokumentasi.
 
 ## Status Pengerjaan
 
@@ -231,4 +293,8 @@ direktori mana pun selama `data/raw/expenses.csv` tersedia.
 - [x] Pembentukan target dan dataset training forecasting (`01_build_forecast_dataset.ipynb`).
 - [x] Pelatihan, evaluasi, dan seleksi model forecasting 7-hari (`02_train_evaluate_forecaster.ipynb`).
 - [x] Konfigurasi final model dan artefak forecaster (`models/expense_forecaster.joblib`).
+- [x] Modul praproses dan inferensi yang dapat dipanggil tanpa notebook (`src/finmind_ml/`).
+- [x] Metadata model untuk inferensi (`models/forecast_metadata.json`).
+- [x] Prediksi dari terminal (`scripts/predict_forecast.py`).
+- [x] Bukti kesesuaian fitur modul dengan training (`scripts/verify_pipeline_parity.py`).
 

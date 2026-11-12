@@ -1,0 +1,151 @@
+{
+  "schema_version": "1.0",
+  "artifact": {
+    "file": "expense_forecaster.joblib",
+    "path": "models/expense_forecaster.joblib",
+    "size_bytes": 8019,
+    "trained_date": "2026-11-12 11:01:30",
+    "dataset_hash": "cffca298c02417529b829a07225c17646a43360a8c127d9b4f78426fc871b0cb"
+  },
+  "model": {
+    "name": "Linear Regression",
+    "target_column": "target_expense_next_7d",
+    "horizon_days": 7,
+    "task": "regresi_total_pengeluaran_7_hari"
+  },
+  "feature_contract": {
+    "feature_columns": [
+      "food",
+      "transport",
+      "clothing",
+      "utilities",
+      "entertainment",
+      "medical",
+      "stationery",
+      "total_expense",
+      "is_weekend",
+      "day_of_month",
+      "expense_lag_1",
+      "expense_lag_7",
+      "expense_lag_14",
+      "expense_sum_7d",
+      "expense_sum_14d",
+      "expense_sum_28d",
+      "expense_mean_7d",
+      "expense_mean_14d",
+      "expense_mean_28d",
+      "food_sum_7d",
+      "food_sum_28d",
+      "transport_sum_7d",
+      "transport_sum_28d",
+      "clothing_sum_7d",
+      "clothing_sum_28d",
+      "utilities_sum_7d",
+      "utilities_sum_28d",
+      "entertainment_sum_7d",
+      "entertainment_sum_28d",
+      "medical_sum_7d",
+      "medical_sum_28d",
+      "stationery_sum_7d",
+      "stationery_sum_28d",
+      "month",
+      "day_of_week"
+    ],
+    "n_features": 35,
+    "numeric_columns": [
+      "food",
+      "transport",
+      "clothing",
+      "utilities",
+      "entertainment",
+      "medical",
+      "stationery",
+      "total_expense",
+      "is_weekend",
+      "day_of_month",
+      "expense_lag_1",
+      "expense_lag_7",
+      "expense_lag_14",
+      "expense_sum_7d",
+      "expense_sum_14d",
+      "expense_sum_28d",
+      "expense_mean_7d",
+      "expense_mean_14d",
+      "expense_mean_28d",
+      "food_sum_7d",
+      "food_sum_28d",
+      "transport_sum_7d",
+      "transport_sum_28d",
+      "clothing_sum_7d",
+      "clothing_sum_28d",
+      "utilities_sum_7d",
+      "utilities_sum_28d",
+      "entertainment_sum_7d",
+      "entertainment_sum_28d",
+      "medical_sum_7d",
+      "medical_sum_28d",
+      "stationery_sum_7d",
+      "stationery_sum_28d"
+    ],
+    "categorical_columns": [
+      "month",
+      "day_of_week"
+    ],
+    "feature_columns_sha256": "0c33fb9ce119eb7ab6b3686198f6b03c9832c05eb3dbb11127b8adaa717c4d3e",
+    "excluded_columns": {
+      "student": "identitas; model harus melayani pengguna baru",
+      "day_index": "tren waktu absolut; nilai uji di luar rentang latih",
+      "date": "penanda waktu, bukan prediktor",
+      "target_expense_next_7d": "target, tidak boleh menjadi fitur"
+    }
+  },
+  "preprocessing": {
+    "module": "src/finmind_ml/preprocessing.py",
+    "version": "1.0.0",
+    "horizon_days": 7,
+    "warmup_days": 27,
+    "min_history_days": 28
+  },
+  "training": {
+    "dataset_path": "data/processed/forecast_training.csv",
+    "dataset_hash": "cffca298c02417529b829a07225c17646a43360a8c127d9b4f78426fc871b0cb",
+    "n_train": 565,
+    "n_test": 150,
+    "split_date": "2024-11-18",
+    "test_start": "2024-11-25",
+    "purge_days": 7
+  },
+  "selection": {
+    "metric": "test_rmse",
+    "tie_tolerance_pct": 1.0,
+    "tie_break_applied": true,
+    "baseline_reference": {
+      "model_name": "Baseline (Student Train Mean)",
+      "test_rmse": 165.67,
+      "test_wape_pct": 29.12
+    },
+    "ml_beats_baseline": false,
+    "status": "LAYAK_PROTOTIPE_V1_NILAI_TAMBAH_ML_BELUM_TERBUKTI"
+  },
+  "evaluation": {
+    "test_metrics": {
+      "mae": 136.62,
+      "rmse": 166.34,
+      "wape_pct": 29.09
+    },
+    "criteria_passed": "4 dari 5"
+  },
+  "prediction": {
+    "default_method": "ml",
+    "methods": [
+      "ml",
+      "baseline_global_mean"
+    ],
+    "baseline_global_train_mean": 509.07,
+    "baseline_student_mean_available": false,
+    "baseline_student_mean_note": "Tidak disediakan: rata-rata per mahasiswa bernilai kosong untuk pengguna baru sehingga tidak dapat dipakai pada inferensi.",
+    "tolerance_rule": "1.5 x test MAE (toleransi operasional, bukan kuantil residual)",
+    "tolerance_nominal": 204.93,
+    "usage_warning": "Sajikan dengan interval toleransi +/-205 nominal (1.5 x MAE) beserta peringatan variabilitas anggaran."
+  }
+}

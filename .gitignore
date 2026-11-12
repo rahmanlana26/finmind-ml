@@ -52,5 +52,7 @@ outputs/figures/**/*.jpg
 outputs/figures/**/*.jpeg
 outputs/figures/**/*.svg
 outputs/metrics/**/*.csv
+# Pengecualian: contoh keluaran inferensi yang menjadi bukti pada dokumentasi
+!outputs/metrics/forecast_inference_example.csv
 outputs/logs/*.log
 

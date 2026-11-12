@@ -1,0 +1,6 @@
+prediction_date,window_start,window_end,student,method,predicted_total_expense_7d,lower_bound,upper_bound,history_days,status
+2024-12-31,2025-01-01,2025-01-07,Aarav,ml,457.86,252.93,662.79,184,OK
+2024-12-31,2025-01-01,2025-01-07,Priya,ml,342.99,138.06,547.92,184,OK
+2024-12-31,2025-01-01,2025-01-07,Rohan,ml,478.21,273.28,683.14,184,OK
+2024-12-31,2025-01-01,2025-01-07,Sneha,ml,523.99,319.06,728.92,184,OK
+2024-12-31,2025-01-01,2025-01-07,Vikram,ml,492.12,287.19,697.05,184,OK

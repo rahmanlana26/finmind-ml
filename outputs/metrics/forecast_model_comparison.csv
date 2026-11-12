@@ -1,11 +1,11 @@
-model_name,model_type,train_mae,train_rmse,train_wape_%,test_mae,test_rmse,test_wape_%,wape_improvement_vs_naive_%,overfitting_wape_gap_%,status
-Baseline (Naive 7-Day Sum),baseline,148.17,184.14,29.01,165.61,203.76,35.26,0.0,6.25,Baseline Pembanding
-Baseline (Global Train Mean),baseline,116.7,146.19,22.85,138.98,166.12,29.59,16.08,6.74,Baseline Pembanding
-Baseline (Student Train Mean),baseline,114.09,141.82,22.34,137.75,167.31,29.33,16.83,6.99,Baseline Pembanding
-Linear Regression,ml_candidate,103.05,125.35,20.18,135.49,167.58,28.85,18.19,8.67,Lolos Kriteria Teknis
-Ridge Regression (L2),ml_candidate,103.56,125.94,20.28,137.18,169.12,29.21,17.17,8.93,Lolos Kriteria Teknis
-Lasso Regression (L1),ml_candidate,103.64,126.14,20.29,135.78,167.58,28.91,18.01,8.62,Lolos Kriteria Teknis
-ElasticNet,ml_candidate,105.54,129.68,20.66,137.59,166.42,29.29,16.92,8.63,Lolos Kriteria Teknis
-Huber Regressor (Robust),ml_candidate,105.16,129.87,20.59,136.53,164.69,29.07,17.56,8.48,Lolos Kriteria Teknis
-Random Forest Regressor,ml_candidate,75.95,94.43,14.87,148.01,176.92,31.51,10.63,16.64,Ditolak (Overfitting Parah)
-Gradient Boosting Regressor,ml_candidate,81.85,100.76,16.03,141.19,166.78,30.06,14.75,14.03,Ditolak (Overfitting Parah)
+model_name,model_type,selection_metric,complexity_rank,is_selected,train_mae,train_rmse,train_wape_%,test_mae,test_rmse,test_wape_%,wape_improvement_vs_naive_%,overfitting_wape_gap_%,status
+Baseline (Naive 7-Day Sum),baseline,test_rmse,,False,147.58,183.71,28.99,165.61,203.76,35.26,0.0,6.27,Baseline Pembanding
+Baseline (Global Train Mean),baseline,test_rmse,,False,114.63,144.16,22.52,138.64,165.71,29.52,16.28,7.0,Baseline Pembanding
+Baseline (Student Train Mean),baseline,test_rmse,,False,113.11,141.24,22.22,136.76,165.67,29.12,17.42,6.9,Baseline Pembanding
+Linear Regression,ml_candidate,test_rmse,1.0,True,102.46,123.89,20.13,136.62,166.34,29.09,17.51,8.96,Lolos Kriteria Teknis
+Ridge Regression (L2),ml_candidate,test_rmse,2.0,False,102.55,124.24,20.15,137.72,169.48,29.32,16.84,9.18,Lolos Kriteria Teknis
+Lasso Regression (L1),ml_candidate,test_rmse,3.0,False,102.5,124.61,20.13,139.77,171.75,29.76,15.6,9.62,Lolos Kriteria Teknis
+ElasticNet,ml_candidate,test_rmse,4.0,False,103.23,126.29,20.28,136.64,166.26,29.09,17.5,8.81,Lolos Kriteria Teknis
+Huber Regressor (Robust),ml_candidate,test_rmse,5.0,False,103.03,126.84,20.24,137.19,166.27,29.21,17.16,8.97,Lolos Kriteria Teknis
+Random Forest Regressor,ml_candidate,test_rmse,7.0,False,75.07,91.74,14.75,144.62,176.33,30.79,12.68,16.04,Ditolak (Overfitting Parah)
+Gradient Boosting Regressor,ml_candidate,test_rmse,6.0,False,80.48,98.15,15.81,145.68,174.18,31.02,12.04,15.21,Ditolak (Overfitting Parah)
