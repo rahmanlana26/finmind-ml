@@ -43,11 +43,14 @@ Jalankan dari akar repo, di dalam `.venv/` yang aktif:
 | `python scripts/verify_recommendation_parity.py` | `29 lulus / 0 gagal`, selisih nilai `0.000e+00` |
 | `python scripts/verify_determinism.py` | `11 lulus / 0 gagal` (beberapa detik) |
 | `python scripts/verify_determinism.py --full` | `14 lulus / 0 gagal` (sekitar satu menit) |
+| `python api/test_api.py` | `35 lulus / 0 gagal` (API = modul = CLI = golden file) |
 | `python scripts/predict_forecast.py` | tabel 5 prediksi, status kelayakan tercetak, exit `0` |
 | `python scripts/recommend.py` | tabel 5 rekomendasi, `recommendation_example.json` ditulis, exit `0` |
 
-Kode keluar ketiga skrip verifikasi: `0` bila seluruh pemeriksaan lulus, `1` bila
-ada yang gagal. Kedua skrip CLI memakai kode `0`–`3` (lihat §5.4).
+Kode keluar keempat skrip verifikasi: `0` bila seluruh pemeriksaan lulus, `1` bila
+ada yang gagal. Kedua skrip CLI memakai kode `0`–`3` (lihat §5.4). Untuk mencoba
+lapisan HTTP secara manual: `uvicorn api.main:app --port 8000`, lalu buka
+`http://127.0.0.1:8000/docs`.
 
 ## 3. Membangun ulang dari nol
 
@@ -101,7 +104,12 @@ pada `README.md`.
 | `outputs/figures/forecast_vs_actual.png` | notebook `02_train_evaluate_forecaster` | laporan | **ya** |
 | `outputs/reports/forecast_evaluation_report.md` | notebook `02_train_evaluate_forecaster` | laporan | ya |
 | `outputs/metrics/forecast_inference_example.csv` | `scripts/predict_forecast.py` | contoh keluaran di dokumentasi | ya (sengaja) |
-| `outputs/metrics/recommendation_example.json` | `scripts/recommend.py` | contoh keluaran, calon kontrak API | ya (sengaja) |
+| `outputs/metrics/recommendation_example.json` | `scripts/recommend.py` | contoh keluaran + **golden file** kontrak API (D5) | ya (sengaja) |
+
+Berkas sumber lapisan API bukan artefak, sehingga tidak masuk tabel di atas:
+`api/schemas.py` (salinan kontrak JSON), `api/main.py` (FastAPI), dan
+`api/test_api.py` (bukti API = modul = CLI). Ketiganya hanya membaca artefak dan
+tidak pernah menulis apa pun.
 
 **Koreksi terhadap versi sebelumnya dokumen ini.** Tabel ini dulu menyatakan bahwa
 `data/raw/expenses.csv`, `data/processed/*.csv`,
@@ -201,6 +209,30 @@ Keluaran `scripts/recommend.py` berbentuk JSON dengan lima kunci puncak:
 memuat `usage_warning` dan `model_status`, sehingga peringatan penyajian tidak
 dapat hilang saat dipindahkan ke lapisan API.
 
+### 5.6 Kontrak API (dibekukan D5)
+
+| Endpoint | Isi | Sumber angka |
+| --- | --- | --- |
+| `GET /health` | status artefak + blok `model` | `forecasting.describe_artifact` |
+| `POST /predict` | empat blok: `schema_version`, `model`, `input`, `predictions` | `forecasting.predict` |
+| `POST /recommend` | lima blok, bentuk sama dengan `recommendation_example.json` | `recommendation.recommend` |
+
+Masukan: `student` wajib; `as_of`, `method`, dan `transactions` opsional. Tanpa
+`transactions`, riwayat dibaca dari `data/raw/expenses.csv`; dengan `transactions`,
+riwayat divalidasi `preprocessing.validate_transactions` (aturan sama dengan jalur
+CSV, termasuk pesan penolakan yang sama).
+
+| Kode | Arti |
+| --- | --- |
+| `200` | berhasil; juga untuk `status: "INSUFFICIENT_HISTORY"` dengan `predicted_total_expense_7d: null` |
+| `422` | permintaan tidak memenuhi kontrak, atau transaksi kiriman klien tidak valid |
+| `503` | artefak model atau berkas transaksi bawaan tidak dapat dibaca |
+
+Dokumen JSON disusun `recommendation.build_payload()` — fungsi yang juga dipakai
+`scripts/recommend.py` — sehingga API tidak mungkin menyimpang dari CLI. Tidak ada
+pelatihan, penulisan data, atau ambang baru di lapisan ini. Bila bentuk berubah,
+`schema_version` wajib naik dan `api/test_api.py` harus diperbarui.
+
 ## 6. Status pekerjaan
 
 | # | Tahap | Status | Bukti |
@@ -218,13 +250,14 @@ dapat hilang saat dipindahkan ke lapisan API.
 | T10 | Keputusan formal D0–D4 | selesai | `docs/DECISIONS.md`; D2 menolak opsi cluster, D3 membatasi bentuk keluaran |
 | T11 | Modul + CLI rekomendasi | selesai | `src/finmind_ml/recommendation.py`, `scripts/recommend.py`, exit `0`–`3` teruji |
 | T12 | Parity rekomendasi | selesai | `verify_recommendation_parity.py` 29/29, selisih `0.000e+00` |
-| T13 | API FastAPI + klien Flutter | **belum** | ditunda dengan syarat tertulis, lihat §8.3 (keputusan D4) |
+| T13 | API FastAPI + klien Flutter | **sebagian** — API selesai, Flutter belum | `api/main.py`, `api/schemas.py`, `api/test_api.py` 35/35; Flutter menunggu kontrak dibekukan (D5) |
 
 Nomor tahap di atas adalah penomoran kerja internal, bukan kutipan dokumen
 spesifikasi resmi. Isinya yang penting: T0–T3 (ilmiah) dan T5–T12
-(produktivisasi + rekomendasi) selesai; yang belum adalah **T4** (validasi
-walk-forward) dan **T13** (API + antarmuka). Pekerjaan T10–T12 pada tabel ini
-belum di-commit saat dokumen ditulis.
+(produktivisasi + rekomendasi) selesai; T13 selesai pada sisi API dan belum pada
+sisi Flutter; yang belum sama sekali adalah **T4** (validasi walk-forward).
+Pekerjaan T10–T12 pada tabel ini sudah di-commit (`71b3aeb`), sedangkan lapisan
+API belum.
 
 ## 7. Batasan yang diketahui
 
@@ -311,44 +344,54 @@ artefak baru. Rekomendasi dibangun langsung di atas `expense_forecaster.joblib`
 Rincian dan konsekuensi formalnya: keputusan **D2** pada
 [`DECISIONS.md`](DECISIONS.md).
 
-### 8.3 Lapisan API dan antarmuka — **ditunda dengan syarat** (D4)
+### 8.3 Lapisan API dan antarmuka — **API selesai, Flutter belum** (D4 → D5)
 
-FastAPI (`/predict`, `/recommend`) dan klien Flutter belum dibuat. Penghalang
-sebelumnya (basis fitur rekomendasi) sudah hilang lewat 8.2; yang tersisa adalah
-urutan kerja.
+**Status.** Ketiga syarat di bawah sudah terpenuhi dan API sudah dibangun:
 
-Syarat yang harus terpenuhi sebelum API dimulai:
+1. `scripts/recommend.py` stabil dan bentuk JSON-nya tidak berubah lagi. ✅
+2. `verify_recommendation_parity.py` lulus penuh (29/29). ✅
+3. Keluaran JSON dianggap final sebagai kontrak endpoint. ✅ — kini menjadi
+   golden file dan dibekukan lewat keputusan **D5**.
 
-1. `scripts/recommend.py` stabil dan bentuk JSON-nya tidak berubah lagi.
-2. `verify_recommendation_parity.py` lulus penuh (29/29).
-3. Keluaran JSON dianggap final sebagai calon kontrak endpoint.
+Hasilnya: `api/main.py` (`POST /predict`, `POST /recommend`, `GET /health`),
+`api/schemas.py` (salinan lima blok / 22 kunci), `api/test_api.py` (35/35), dan
+`fastapi==0.162.5` + `uvicorn==0.54.0` + `httpx==0.28.1` pada seksi `# API` di
+`requirements.txt`. Jalankan dengan `uvicorn api.main:app --reload --port 8000`;
+dokumentasi interaktif di `/docs`.
 
-Bila ketiganya terpenuhi, `api/main.py`, `api/schemas.py`, dan `api/test_api.py`
-boleh dibuat, dan `fastapi` + `uvicorn` ditambahkan ke `requirements.txt` **pada
-saat itu** — bukan sebelumnya, agar dependensi forecasting tetap ringan. Flutter
-menyusul setelah kontrak API tidak berubah lagi.
+Yang **belum** adalah klien Flutter. Ia baru boleh dimulai sekarang, dengan
+kontrak yang tidak bergerak, dan disarankan **baca-saja** pada v1: menulis
+transaksi berarti menambah basis data baru dan bersinggungan dengan O1.
 
-Rincian: keputusan **D4** pada [`DECISIONS.md`](DECISIONS.md).
+Rincian: keputusan **D4** dan **D5** pada [`DECISIONS.md`](DECISIONS.md).
 
 ## 9. Urutan pekerjaan lanjut
 
-Sudah selesai: keputusan D0–D4 (`DECISIONS.md`), modul rekomendasi, CLI
-rekomendasi, dan skrip parity-nya. Yang tersisa, berurutan:
+Sudah selesai: keputusan D0–D5 (`DECISIONS.md`), modul rekomendasi, CLI
+rekomendasi, skrip parity-nya, dan lapisan API (`api/`). Yang tersisa, berurutan:
 
-1. **Commit pekerjaan rekomendasi** bersama `docs/DECISIONS.md`, lalu kumpulkan
-   bukti ke Notion: keluaran `verify_recommendation_parity.py`, transkrip
-   `scripts/recommend.py`, dan isi `recommendation_example.json`.
-2. **Putuskan O1** (§4): apakah `data/raw/expenses.csv` dan artefak hasil notebook
+1. **Putuskan O1** (§4): apakah `data/raw/expenses.csv` dan artefak hasil notebook
    tetap dilacak git. Bila data itu bersifat pribadi, keluarkan dengan
-   `git rm --cached` — keputusan pemilik repo, bukan perubahan diam-diam.
-3. **Bangun API** setelah syarat §8.3 terpenuhi: `api/main.py`, `api/schemas.py`,
-   `api/test_api.py`, lalu tambahkan `fastapi` + `uvicorn` ke `requirements.txt`.
-4. **Klien Flutter** setelah kontrak API tidak berubah lagi.
-5. **T4** hanya bila data bertambah dan kriteria pada §8.1 sudah ditetapkan lebih
+   `git rm --cached` — keputusan pemilik repo, bukan perubahan diam-diam. Butir
+   ini masih terbuka dan menahan pekerjaan yang menyentuh data.
+2. **Commit lapisan API** (`api/`, `requirements.txt`, `scripts/recommend.py`,
+   `src/finmind_ml/recommendation.py`, dokumen), lalu kumpulkan bukti ke Notion:
+   keluaran keempat skrip verifikasi (29/29, 29/29, 11/11, 35/35), transkrip
+   `scripts/recommend.py`, dan isi `recommendation_example.json`.
+3. **Klien Flutter baca-saja** di atas kontrak yang sekarang dibekukan D5.
+   Emulator Android memakai `http://10.0.2.2:8000`; tampilkan "nominal", bukan
+   "Rp" (D0); selalu tampilkan `model_status` dan `usage_warning`; tangani
+   `status: "INSUFFICIENT_HISTORY"` sebagai keadaan normal, bukan galat.
+4. **Tambahkan data Jan–Jun 2025 lalu latih ulang.** Ini satu-satunya pekerjaan
+   yang memperbaiki dua keterbatasan sekaligus: encoder kalender yang buta
+   Desember–Januari dan jarak 44 hari antara data terakhir dan periode prediksi.
+5. **CI**: jalankan ketiga parity dan determinisme cepat pada setiap push. Repo
+   belum punya `.github/`, sehingga kelima verifikasi masih manual.
+6. **T4** hanya bila data bertambah dan kriteria pada §8.1 sudah ditetapkan lebih
    dulu.
 
-Jangan mengerjakan langkah 3 sebelum 1 dan 2 selesai: API yang dibangun di atas
-kontrak yang masih bergerak akan ditulis ulang.
+Langkah 3 tidak lagi menunggu kontrak bergerak, tetapi tetap menunggu langkah 1
+bila Flutter kelak diberi kemampuan menulis transaksi.
 
 ## 10. Aturan kerja yang harus dipegang
 

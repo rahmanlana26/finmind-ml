@@ -144,6 +144,54 @@ rekomendasi akan ditulis ulang berkali-kali.
   bukan sebelumnya, agar dependensi forecasting tetap ringan.
 - Tidak ada endpoint yang dibuat sebelum parity rekomendasi hijau.
 
+**Status.** Terpenuhi — parity rekomendasi hijau 29/29, lalu API dibangun dan
+membekukan kontrak D3 pada **D5**.
+
+---
+
+## D5 — Kontrak API membekukan D3
+
+**Konteks.** D4 menunda API sampai kontrak rekomendasi stabil. Parity rekomendasi
+lulus 29/29 dengan selisih `0.000e+00`, dan `outputs/metrics/recommendation_example.json`
+sudah stabil byte-identik (sha256 `380f04f8…`). Syarat D4 terpenuhi.
+
+**Keputusan.** Lapisan API (`api/`) **membekukan** bentuk keluaran D3, bukan
+merancang bentuk baru:
+
+1. **Bentuk JSON = golden file.** Lima blok puncak (`schema_version`, `model`,
+   `input`, `rules`, `recommendations`) dan 22 kunci per entri disalin apa adanya
+   dari `recommendation_example.json`. Dokumennya disusun oleh
+   `recommendation.build_payload()` — fungsi yang juga dipakai
+   `scripts/recommend.py` — sehingga tidak ada dua versi kontrak.
+2. **Tanpa logika hitung di lapisan API.** API hanya memanggil `forecasting` dan
+   `recommendation`. Tidak ada ambang, pembulatan baru, atau aturan tambahan.
+3. **Masukan hybrid.** `student` wajib; `as_of`, `method`, dan `transactions`
+   opsional. Tanpa `transactions`, riwayat dibaca dari `data/raw/expenses.csv`;
+   dengan `transactions`, riwayat divalidasi oleh `preprocessing.validate_transactions`
+   — aturan yang sama dengan jalur CSV.
+4. **Riwayat belum cukup = 200, bukan galat.** `status: "INSUFFICIENT_HISTORY"`
+   dengan `predicted_total_expense_7d: null`. Ini keadaan normal yang harus bisa
+   ditampilkan klien.
+5. **API hanya membaca.** Tidak ada pelatihan, tidak ada penulisan ke
+   `data/raw/expenses.csv`, tidak ada penulisan artefak.
+6. **Perubahan bentuk wajib menaikkan `schema_version`.** Selama versi masih
+   `1.0.0`, `api/test_api.py` (35 pemeriksaan) harus tetap hijau.
+
+**Alasan.** Kontrak yang dibekukan membuat klien Flutter dapat dibangun tanpa
+menebak bentuk data, dan membuat penyimpangan terdeteksi otomatis: bila API
+menambah atau mengubah satu angka, perbandingan dengan golden file gagal.
+
+**Konsekuensi.**
+
+- `fastapi`, `uvicorn`, dan `httpx` masuk `requirements.txt` pada seksi `# API`.
+- `api/test_api.py` menjadi verifikasi keempat, dijalankan manual seperti tiga
+  lainnya (repo belum punya CI).
+- Menerima `transactions` **tidak** berarti Flutter boleh menulis data: v1
+  direkomendasikan baca-saja, dan penulisan transaksi tetap bersinggungan dengan
+  O1.
+- Penolakan masukan memakai pesan modul praproses apa adanya, bukan pesan baru
+  dari lapisan HTTP.
+
 ---
 
 ## Keputusan terbuka

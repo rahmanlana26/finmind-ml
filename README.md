@@ -55,8 +55,13 @@ findmind-ml/
 │   ├── verify_pipeline_parity.py            # Bukti fitur modul = fitur training
 │   ├── verify_recommendation_parity.py      # Bukti rekomendasi = prediksi (tanpa angka baru)
 │   └── verify_determinism.py                # Bukti hasil pipeline dapat direproduksi
+├── api/
+│   ├── __init__.py                          # Menyiapkan jalur src/ saat paket diimpor
+│   ├── schemas.py                           # Model Pydantic: salinan kontrak JSON golden file
+│   ├── main.py                              # FastAPI: POST /predict, POST /recommend, GET /health
+│   └── test_api.py                          # Bukti API = modul = CLI (gaya kode keluar)
 ├── docs/
-│   ├── DECISIONS.md                         # Keputusan D0-D4 yang sudah diambil + yang masih terbuka
+│   ├── DECISIONS.md                         # Keputusan D0-D5 yang sudah diambil + yang masih terbuka
 │   └── HANDOVER.md                          # Serah terima: status, batasan, langkah lanjut
 ├── outputs/
 │   ├── figures/                             # Visualisasi
@@ -324,6 +329,71 @@ dari `forecasting` dan kolom `expense_sum_28d` (selisih `0.000e+00`), bahwa
 modul, bahwa `usage_warning` serta status kelayakan selalu ikut terbawa, dan bahwa
 tidak ada kata yang menandakan saran tindakan. Hasil yang diharapkan: **29/29**.
 
+## Menjalankan API (Jembatan ke Flutter)
+
+`api/` membungkus modul yang sama tanpa menambah perhitungan. Semua angka berasal
+dari `forecasting` dan `recommendation`; bentuk JSON-nya disusun oleh
+`recommendation.build_payload()`, fungsi yang juga dipakai `scripts/recommend.py`,
+sehingga respons API tidak dapat menyimpang dari keluaran CLI.
+
+```powershell
+# dari akar repo
+uvicorn api.main:app --reload --port 8000
+```
+
+Dokumentasi interaktif (Swagger UI): `http://127.0.0.1:8000/docs`.
+
+| Endpoint | Isi |
+| --- | --- |
+| `GET /health` | Artefak termuat atau tidak; dipakai klien untuk cek koneksi. |
+| `POST /predict` | Proyeksi total 7 hari + batas toleransi. Tanpa klasifikasi. |
+| `POST /recommend` | Proyeksi + laju 28 hari + klasifikasi (keputusan D3). |
+
+Contoh pemakaian:
+
+```powershell
+# rekomendasi satu mahasiswa memakai data expenses.csv
+Invoke-RestMethod -Uri 'http://127.0.0.1:8000/recommend' -Method Post `
+  -ContentType 'application/json' -Body '{"student":"Priya"}' |
+  ConvertTo-Json -Depth 5
+
+# prediksi pada tanggal dasar tertentu dengan metode baseline
+Invoke-RestMethod -Uri 'http://127.0.0.1:8000/predict' -Method Post `
+  -ContentType 'application/json' `
+  -Body '{"student":"Aarav","as_of":"2024-12-10","method":"baseline_global_mean"}' |
+  ConvertTo-Json -Depth 5
+```
+
+**Kontrak masukan.** `student` wajib; `as_of`, `method`, dan `transactions`
+opsional. Bila `transactions` kosong, riwayat dibaca dari `data/raw/expenses.csv`.
+Bila diisi, riwayat diambil dari kiriman klien dan divalidasi oleh aturan yang
+sama dengan jalur CSV (nominal negatif, kategori di luar tujuh kategori resmi,
+format tanggal). Pilihan ini diambil agar penolakan masukan dapat diuji lewat
+HTTP, bukan hanya lewat modul.
+
+**Kode status.** `200` berhasil — termasuk `status: "INSUFFICIENT_HISTORY"` saat
+riwayat kurang dari 28 hari, yang merupakan keadaan normal dan ditandai
+`predicted_total_expense_7d: null`, bukan galat. `422` permintaan tidak memenuhi
+kontrak atau transaksi kiriman klien tidak valid. `503` artefak model atau berkas
+transaksi bawaan tidak dapat dibaca.
+
+**Batas yang disengaja.** API hanya membaca: tidak ada pelatihan, tidak ada
+penulisan ke `expenses.csv`, dan tidak ada ambang karangan. Setiap entri tetap
+membawa `model_status` dan `usage_warning` artefak. Untuk emulator Android,
+alamat backend adalah `http://10.0.2.2:8000` (bukan `127.0.0.1`).
+
+Untuk membuktikan API setara modul dan CLI:
+
+```powershell
+python api/test_api.py
+```
+
+Skrip ini membandingkan `POST /recommend` dengan
+`outputs/metrics/recommendation_example.json` untuk kelima mahasiswa, dengan
+`scripts/recommend.py` yang dijalankan sebagai subprocess (tanggal dasar tertentu
+dan metode baseline), serta menguji jalur `transactions`, penolakan 422, dan
+keadaan `INSUFFICIENT_HISTORY`. Hasil yang diharapkan: **35/35**.
+
 ## Reproduksibilitas dan Determinisme
 
 Notebook pelatihan dapat dijalankan ulang dan menghasilkan artefak yang sama.
@@ -418,8 +488,9 @@ dengan `git rm --cached`; keputusan itu milik pemilik repo (butir **O1** pada
 - [x] Rekomendasi dari terminal dengan keluaran JSON (`scripts/recommend.py`).
 - [x] Bukti rekomendasi tidak menambah angka baru (`scripts/verify_recommendation_parity.py`).
 - [x] Dokumen serah terima (`docs/HANDOVER.md`).
-- [ ] API FastAPI (`api/`) — ditunda sampai kontrak rekomendasi stabil (keputusan D4).
-- [ ] Klien Flutter — menyusul setelah API tidak berubah lagi.
+- [x] API FastAPI `POST /predict` dan `POST /recommend` (`api/`).
+- [x] Bukti API setara modul dan CLI (`api/test_api.py`, 35/35).
+- [ ] Klien Flutter — menyusul setelah kontrak API dibekukan (keputusan D5).
 - [ ] Validasi walk-forward T4 — ditunda dengan kriteria tertulis (keputusan D1).
 
 Rincian status per tahap, batasan yang diketahui, dan urutan pekerjaan lanjut ada
