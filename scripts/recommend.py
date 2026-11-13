@@ -51,8 +51,8 @@ DEFAULT_OUTPUT = (
     PROJECT_ROOT / "outputs" / "metrics" / "recommendation_example.json"
 )
 
-STATUS_OK = "OK"
-STATUS_INSUFFICIENT = "INSUFFICIENT_HISTORY"
+STATUS_OK = recommendation.STATUS_OK
+STATUS_INSUFFICIENT = recommendation.STATUS_INSUFFICIENT_HISTORY
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -154,67 +154,6 @@ def resolve_students(
         if cleaned and cleaned not in selected:
             selected.append(cleaned)
     return selected
-
-
-def rejected_entry(
-    student: str, history_days: int, method: str, info: dict
-) -> dict:
-    """Entri JSON untuk mahasiswa yang riwayatnya belum cukup.
-
-    Kunci tetap ditulis lengkap dengan nilai ``null`` agar pembaca JSON tidak perlu
-    menebak bentuk objeknya.
-    """
-    return {
-        "student": student,
-        "as_of": "",
-        "window_start": "",
-        "window_end": "",
-        "horizon_days": preprocessing.HORIZON_DAYS,
-        "method": method,
-        "model_name": info["model_name"],
-        "predicted_total_expense_7d": None,
-        "lower_bound": None,
-        "upper_bound": None,
-        "tolerance": info["tolerance_nominal"],
-        "recent_window_days": recommendation.RECENT_WINDOW_DAYS,
-        "recent_weekly_pace": None,
-        "deviation_nominal": None,
-        "deviation_pct": None,
-        "level": None,
-        "model_status": info["status"],
-        "usage_warning": info["usage_warning"],
-        "clipped": False,
-        "notes": [],
-        "status": STATUS_INSUFFICIENT,
-        "history_days": history_days,
-    }
-
-
-def build_payload(
-    info: dict,
-    args: argparse.Namespace,
-    entries: list[dict],
-    n_students: int,
-) -> dict:
-    """Menyusun dokumen JSON lengkap beserta konteks artefak dan aturannya."""
-    return {
-        "schema_version": recommendation.RECOMMENDATION_VERSION,
-        "model": {
-            "name": info["model_name"],
-            "status": info["status"],
-            "tolerance_nominal": info["tolerance_nominal"],
-            "ml_beats_baseline": info["ml_beats_baseline"],
-            "usage_warning": info["usage_warning"],
-        },
-        "input": {
-            "transactions": Path(args.transactions).name,
-            "method": args.method,
-            "as_of": args.as_of or "tanggal terakhir tiap mahasiswa",
-            "n_students": n_students,
-        },
-        "rules": recommendation.describe_rules(),
-        "recommendations": entries,
-    }
 
 
 def run(args: argparse.Namespace) -> int:
@@ -336,7 +275,9 @@ def run(args: argparse.Namespace) -> int:
         result = recommendations.get(name)
         if result is None:
             entries.append(
-                rejected_entry(name, rejected_history.get(name, 0), args.method, info)
+                recommendation.rejected_entry(
+                    name, rejected_history.get(name, 0), args.method, info
+                )
             )
             continue
         entry = result.as_dict()
@@ -349,7 +290,14 @@ def run(args: argparse.Namespace) -> int:
         print("[GAGAL] Tidak ada mahasiswa yang dapat direkomendasikan.")
         return EXIT_INVALID_INPUT
 
-    payload = build_payload(info, args, entries, len(students))
+    payload = recommendation.build_payload(
+        info,
+        entries,
+        transactions_label=Path(args.transactions).name,
+        method=args.method,
+        as_of_label=args.as_of or recommendation.DEFAULT_AS_OF_LABEL,
+        n_students=len(students),
+    )
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(

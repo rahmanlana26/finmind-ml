@@ -55,6 +55,15 @@ assert RECENT_PACE_COLUMN in preprocessing.FEATURE_COLUMNS, (
     f"Kolom '{RECENT_PACE_COLUMN}' tidak ada pada kontrak fitur model"
 )
 
+#: Status entri: rekomendasi berhasil dihitung dari artefak.
+STATUS_OK = "OK"
+
+#: Status entri: riwayat belum mencapai :data:`preprocessing.MIN_HISTORY_DAYS`.
+STATUS_INSUFFICIENT_HISTORY = "INSUFFICIENT_HISTORY"
+
+#: Label ``input.as_of`` ketika tanggal dasar mengikuti observasi terakhir.
+DEFAULT_AS_OF_LABEL = "tanggal terakhir tiap mahasiswa"
+
 
 class RecommendationError(ValueError):
     """Masukan rekomendasi tidak memenuhi kontrak modul."""
@@ -343,3 +352,151 @@ def recommend(
     return recommend_batch(
         features, artifact, method=method, students=[student], as_of=as_of
     )[0]
+
+
+# =============================================================================
+# Penyusunan dokumen JSON (dipakai bersama oleh CLI dan lapisan API)
+# =============================================================================
+def rejected_entry(
+    student: str,
+    history_days: int,
+    method: str,
+    info: dict,
+) -> dict:
+    """Entri JSON untuk mahasiswa yang riwayatnya belum cukup untuk diprediksi.
+
+    Kunci tetap ditulis lengkap dengan nilai ``null`` agar pembaca JSON (termasuk
+    aplikasi Flutter) tidak perlu menebak bentuk objeknya. Status entri adalah
+    :data:`STATUS_INSUFFICIENT_HISTORY`, bukan galat: riwayat yang belum mencapai
+    :data:`preprocessing.MIN_HISTORY_DAYS` adalah keadaan normal, bukan kegagalan
+    sistem.
+
+    Args:
+        student: Nama mahasiswa yang ditolak.
+        history_days: Panjang riwayat yang tersedia (hari).
+        method: Metode prediksi yang diminta pemanggil.
+        info: Keluaran :func:`finmind_ml.forecasting.describe_artifact`.
+
+    Returns:
+        Satu entri JSON dengan 22 kunci yang sama seperti entri berstatus
+        :data:`STATUS_OK`.
+    """
+    return {
+        "student": student,
+        "as_of": "",
+        "window_start": "",
+        "window_end": "",
+        "horizon_days": preprocessing.HORIZON_DAYS,
+        "method": method,
+        "model_name": info["model_name"],
+        "predicted_total_expense_7d": None,
+        "lower_bound": None,
+        "upper_bound": None,
+        "tolerance": info["tolerance_nominal"],
+        "recent_window_days": RECENT_WINDOW_DAYS,
+        "recent_weekly_pace": None,
+        "deviation_nominal": None,
+        "deviation_pct": None,
+        "level": None,
+        "model_status": info["status"],
+        "usage_warning": info["usage_warning"],
+        "clipped": False,
+        "notes": [],
+        "status": STATUS_INSUFFICIENT_HISTORY,
+        "history_days": history_days,
+    }
+
+
+def describe_model(info: dict) -> dict:
+    """Blok ``model`` pada dokumen JSON: identitas artefak dan batas pemakaiannya.
+
+    ``status`` dan ``usage_warning`` selalu ikut, sesuai keputusan D3: keluaran
+    rekomendasi tidak boleh tampil tanpa keduanya.
+
+    Args:
+        info: Keluaran :func:`finmind_ml.forecasting.describe_artifact`.
+
+    Returns:
+        Lima kunci: ``name``, ``status``, ``tolerance_nominal``,
+        ``ml_beats_baseline``, ``usage_warning``.
+    """
+    return {
+        "name": info["model_name"],
+        "status": info["status"],
+        "tolerance_nominal": info["tolerance_nominal"],
+        "ml_beats_baseline": info["ml_beats_baseline"],
+        "usage_warning": info["usage_warning"],
+    }
+
+
+def describe_input(
+    *,
+    transactions_label: str,
+    method: str,
+    as_of_label: str,
+    n_students: int,
+) -> dict:
+    """Blok ``input`` pada dokumen JSON: konteks yang menghasilkan angka.
+
+    Args:
+        transactions_label: Label sumber transaksi (nama berkas atau penanda
+            payload klien).
+        method: Metode prediksi yang dipakai.
+        as_of_label: Label tanggal dasar; gunakan
+            :data:`DEFAULT_AS_OF_LABEL` bila mengikuti observasi terakhir.
+        n_students: Jumlah mahasiswa yang diminta.
+
+    Returns:
+        Empat kunci: ``transactions``, ``method``, ``as_of``, ``n_students``.
+    """
+    return {
+        "transactions": transactions_label,
+        "method": method,
+        "as_of": as_of_label,
+        "n_students": n_students,
+    }
+
+
+def build_payload(
+    info: dict,
+    entries: list[dict],
+    *,
+    transactions_label: str,
+    method: str,
+    as_of_label: str,
+    n_students: int,
+) -> dict:
+    """Menyusun dokumen JSON lengkap: lima blok dengan urutan kunci tetap.
+
+    Blok ``model`` dan ``rules`` berasal langsung dari artefak dan
+    :func:`describe_rules`, sehingga status kelayakan artefak dan peringatan
+    penyajian selalu ikut terbawa pada setiap keluaran — amanat keputusan D3.
+    Fungsi ini dipakai bersama oleh ``scripts/recommend.py`` dan lapisan API agar
+    bentuk JSON tidak pernah bercabang menjadi dua versi.
+
+    Args:
+        info: Keluaran :func:`finmind_ml.forecasting.describe_artifact`.
+        entries: Daftar entri rekomendasi yang sudah siap-JSON.
+        transactions_label: Label sumber transaksi pada blok ``input``.
+        method: Metode prediksi yang dipakai.
+        as_of_label: Label tanggal dasar; gunakan
+            :data:`DEFAULT_AS_OF_LABEL` bila mengikuti observasi terakhir.
+        n_students: Jumlah mahasiswa yang diminta.
+
+    Returns:
+        Dokumen siap-``json.dumps`` dengan kunci ``schema_version``, ``model``,
+        ``input``, ``rules``, dan ``recommendations``.
+    """
+    return {
+        "schema_version": RECOMMENDATION_VERSION,
+        "model": describe_model(info),
+        "input": describe_input(
+            transactions_label=transactions_label,
+            method=method,
+            as_of_label=as_of_label,
+            n_students=n_students,
+        ),
+        "rules": describe_rules(),
+        "recommendations": entries,
+    }
+
