@@ -20,3 +20,10 @@ ipykernel==7.4.0
 # Konfigurasi
 PyYAML==6.0.3
 
+# API (lapisan HTTP untuk aplikasi Flutter, lihat api/main.py)
+# uvicorn polos, bukan uvicorn[standard]: uvloop tidak tersedia di Windows.
+fastapi==0.162.5
+uvicorn==0.54.0
+# httpx dipakai fastapi.testclient pada api/test_api.py
+httpx==0.28.1
+
