@@ -1,6 +1,6 @@
 # Laporan Evaluasi Model Forecasting Pengeluaran 7-Hari - FinMind ML
 
-- **Tanggal Eksekusi:** 2026-11-30 01:12:37
+- **Tanggal Eksekusi:** 2026-12-01 19:56:06
 - **Dataset Input:** `data/raw/expenses_idr_synthetic.csv` (Hash: `50ec8d38e81e...`)
 - **Model Terpilih:** **Random Forest Regressor**
 - **Artefak Model:** `models/expense_forecaster.joblib`
@@ -53,7 +53,7 @@ Data tidak diacak (*no shuffle*) demi mencegah kebocoran informasi masa depan (*
 | Baseline (Student Train Mean) | baseline | 113597.23 | 141375.11 | 24.37% | 103984.32 | 130037.55 | 23.07% | 105789.02 | 132485.55 | 23.22% | 36.33% | -1.15% | Baseline Pembanding |
 | Linear Regression | ml_candidate | 105379.68 | 133789.82 | 22.61% | 155924.38 | 181446.26 | 34.59% | 162213.45 | 185757.41 | 35.61% | 2.37% | 13.0% | Ditolak (Overfitting Parah) |
 | Ridge Regression (L2) | ml_candidate | 105565.82 | 133929.92 | 22.65% | 139779.44 | 163899.51 | 31.01% | 133816.47 | 157464.72 | 29.38% | 19.46% | 6.73% | Lolos Kriteria Teknis |
-| Lasso Regression (L1) | ml_candidate | 105380.36 | 133789.84 | 22.61% | 155798.43 | 181297.18 | 34.57% | 161893.72 | 185430.39 | 35.54% | 2.56% | 12.93% | Ditolak (Overfitting Parah) |
+| Lasso Regression (L1) | ml_candidate | 105380.36 | 133789.84 | 22.61% | 155798.7 | 181297.45 | 34.57% | 161893.79 | 185430.36 | 35.54% | 2.56% | 12.93% | Ditolak (Overfitting Parah) |
 | ElasticNet | ml_candidate | 107753.19 | 135775.44 | 23.12% | 107161.29 | 131253.11 | 23.77% | 106418.92 | 133492.7 | 23.36% | 35.95% | 0.24% | Lolos Kriteria Teknis |
 | Huber Regressor (Robust) | ml_candidate | 116572.31 | 149780.49 | 25.01% | 104960.14 | 134043.87 | 23.29% | 107014.25 | 137965.11 | 23.49% | 35.59% | -1.52% | Lolos Kriteria Teknis |
 | Random Forest Regressor | ml_candidate | 84645.65 | 109550.02 | 18.16% | 89780.98 | 113795.36 | 19.92% | 84815.43 | 108462.29 | 18.62% | 48.95% | 0.46% | Lolos Kriteria Teknis |
@@ -105,11 +105,11 @@ Data tidak diacak (*no shuffle*) demi mencegah kebocoran informasi masa depan (*
 
 ## 5. Dokumentasi Keterbatasan Dataset
 
-1. **Ukuran Sampel Subjek Kecil:** Hanya 5 mahasiswa unik.
+1. **Ukuran Sampel Subjek Kecil:** Hanya 30 mahasiswa unik.
 2. **Horizon Waktu Terbatas:** Hanya 331 hari acuan setelah warmup (Jan 2025 s.d. Dec 2025), satu siklus tahunan; dinamika lintas tahun belum terwakili.
 3. **Pengeluaran Diskrit Tak Rutin:** Kategori pakaian dan medis bersifat sporadis (*lumpy spending*).
 4. **Ketiadaan Fitur Kontekstual:** Tidak adanya tanggal transfer uang saku, jadwal ujian, atau hari libur nasional.
-5. **Satuan Nilai Generik:** Belum terstandarisasi ke mata uang spesifik (Rupiah riil).
+5. **Satuan Nilai Generik:** Nilai dinyatakan dalam satuan nominal; dataset IDR memakai skala rupiah untuk latihan, tetapi bukan data transaksi nyata.
 
 ---
 

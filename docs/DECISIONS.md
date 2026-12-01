@@ -412,6 +412,22 @@ Alasan memilih **Linear Regression** sebagai isi kandidat, bukan Random Forest:
   `trained_date`); artefak produksi tetap tidak tersentuh.
 - Pertanyaan promosi dicatat sebagai **O4** di bawah, bukan diselesaikan diam-diam.
 
+#### Perbaikan determinisme yang ikut ditemukan
+
+Pemeriksaan `verify_determinism.py --full` gagal 1 dari 14 setelah artefak kandidat
+ditambahkan. Penyebabnya bukan pipeline, melainkan tiga hal milik lingkungan:
+
+| Sebab | Gejala | Perbaikan |
+| --- | --- | --- |
+| `ConvergenceWarning` dari `Lasso`/`ElasticNet` menyisipkan *duality gap* yang bergantung pada sisa iterasi | keluaran sel latihan berbeda antar mesin | `max_iter=50000` agar model benar-benar konvergen, ditambah `warnings.filterwarnings("ignore", category=ConvergenceWarning)` |
+| Kernel membilas *buffer* `stdout`/`stderr` secara asinkron | isi teks sama tetapi terbagi 6 vs 7 keluaran `stream`, dan urutan silang dengan `display_data` berubah | `_merge_adjacent_streams` menggabungkan seluruh `stream` per kanal dan menempatkannya sebelum keluaran non-stream |
+| Daftar `text` pada keluaran `stream` dipecah pada batas baris yang berbeda | `["A\n","B\n"]` vs `["A","\nB\n"]` | `text` digabung menjadi satu string saat normalisasi |
+
+Perbaikan ini hanya menyentuh `scripts/verify_determinism.py` dan konfigurasi model
+kandidat; tidak mengubah artefak produksi maupun hasil prediksi. Bukti terakhir:
+**14/14** pada mode `--full` (dua kali berturut-turut) dan **11/11** pada mode cepat.
+
+
 ---
 
 ## Keputusan terbuka

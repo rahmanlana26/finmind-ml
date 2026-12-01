@@ -26,13 +26,22 @@ Rantai pemakaiannya: `data/raw/expenses_idr_synthetic.csv` →
 dan masih dapat dipakai pada seluruh rantai yang sama.
 
 **Hasil ilmiah yang harus dibaca apa adanya.** Model terpilih **Random Forest
-Regressor** dengan Test RMSE **114669.04**, MAE **89287.92**, dan WAPE **18.99%**.
-Baseline terbaik (Student Train Mean) mencapai RMSE **140941.16** (WAPE 23.58%),
+Regressor** dengan Test RMSE **108462.29**, MAE **84815.43**, dan WAPE **18.62%**.
+Baseline terbaik (Student Train Mean) mencapai RMSE **132485.55** (WAPE 23.22%),
 sehingga `ml_beats_baseline: true` dan status artefak `LAYAK_PROTOTIPE_V1`
 (5 dari 5 kriteria lolos). Artinya: prediksi boleh dipakai sebagai estimasi
-anggaran berinterval ±133932 nominal, dan model **terbukti mengungguli baseline**
+anggaran berinterval ±127223 nominal, dan model **terbukti mengungguli baseline**
 pada dataset IDR ini — tetapi tetap merupakan prototipe, bukan model produksi,
 karena data latihnya sintetis (lihat D6 dan D8).
+
+Arsitektur yang diminta sebagai model utama adalah **Linear Regression**, dan
+model itu sudah dilatih ulang pada dataset IDR dengan cakupan fitting Training
+saja (§10b notebook 02). Hasilnya disimpan sebagai artefak **kandidat** yang
+terpisah dari artefak produksi: Test RMSE **185757.41**, MAE **162213.45**, WAPE
+**35.61%**, `ml_beats_baseline: false`, status `KANDIDAT_BELUM_DIPROMOSIKAN`.
+Artefak produksi (`Random Forest`) **tidak ditimpa** — dibuktikan dengan SHA-256
+sebelum dan sesudah penulisan yang identik. Konsekuensi dan alasannya ada pada
+**D9** dan butir terbuka **O4**.
 
 Rekomendasi yang dibangun di atas prediksi **tidak** menambah angka baru: ia hanya
 membandingkan proyeksi dengan laju 28 hari terakhir dan **tidak** memberi saran
@@ -322,7 +331,7 @@ pelatihan, penulisan data, atau ambang baru di lapisan ini. Bila bentuk berubah,
 | T7 | Determinisme dan reproduksibilitas | selesai | `verify_determinism.py` 11/11 (cepat) dan 14/14 (`--full`) |
 | T8 | Serah terima dan dokumentasi | selesai | `README.md` + dokumen ini |
 | T9 | Bukti kesesuaian + commit | selesai | commit `21e7690` pada `main` (T7/T8) |
-| T10 | Keputusan formal D0–D8 | selesai | `docs/DECISIONS.md`; D2 menolak opsi cluster, D3 membatasi bentuk keluaran, D7 memilih baca CSV mentah, D8 menetapkan purge 7 hari |
+| T10 | Keputusan formal D0–D9 | selesai | `docs/DECISIONS.md`; D2 menolak opsi cluster, D3 membatasi bentuk keluaran, D7 memilih baca CSV mentah, D8 menetapkan purge 7 hari, D9 memisahkan artefak kandidat dari produksi |
 | T11 | Modul + CLI rekomendasi | selesai | `src/finmind_ml/recommendation.py`, `scripts/recommend.py`, exit `0`–`3` teruji |
 | T12 | Parity rekomendasi | selesai | `verify_recommendation_parity.py` 29/29, selisih `0.000e+00` |
 | T13 | API FastAPI + klien Flutter | **sebagian** — API selesai, Flutter belum | `api/main.py`, `api/schemas.py`, `api/test_api.py` 35/35; Flutter menunggu kontrak dibekukan (D5) |
@@ -348,7 +357,7 @@ API belum.
    lebih baik daripada versi lama (5 mahasiswa), tetapi tetap jauh dari cukup untuk
    mengklaim generalisasi ke populasi mahasiswa luas.
 3. **Toleransi bukan interval kepercayaan.** `lower_bound`/`upper_bound` adalah
-   `1,5 × MAE` data uji (`±133932` nominal). Tidak ada asumsi distribusi di
+   `1,5 × MAE` data uji (`±127223` nominal). Tidak ada asumsi distribusi di
    baliknya.
 4. **Pengeluaran bersifat *lumpy*.** Lonjakan satu kali (mis. biaya medis) dapat
    membuat error satu periode jauh di atas MAE.
@@ -375,7 +384,7 @@ API belum.
     sama, jadi ikut terkena sampel terbatas, pengeluaran *lumpy*, dan sifat sintetis
     dataset. Bila angka prediksi tidak layak dipromosikan, angka turunannya juga
     tidak.
-12. **Klasifikasi `SEJALAN` bukan berarti "aman".** Toleransi `±133932` nominal
+12. **Klasifikasi `SEJALAN` bukan berarti "aman".** Toleransi `±127223` nominal
     adalah `1,5 × MAE` data uji, sehingga `SEJALAN` hanya berarti selisihnya
     lebih kecil daripada galat model — bukan bahwa anggarannya cukup.
 
@@ -525,7 +534,7 @@ bila Flutter kelak diberi kemampuan menulis transaksi.
 | `scripts/verify_dataset_feature_contract.py` | bukti dataset IDR menghasilkan 35 fitur yang sama dengan dataset lama |
 | `scripts/verify_recommendation_parity.py` | bukti rekomendasi = prediksi, tanpa angka baru |
 | `scripts/verify_determinism.py` | bukti hasil dapat direproduksi |
-| `docs/DECISIONS.md` | keputusan D0–D6 beserta alasan dan konsekuensinya |
+| `docs/DECISIONS.md` | keputusan D0–D9 beserta alasan dan konsekuensinya |
 | `build_forecasting_notebook.py` | sumber kebenaran notebook 02 |
 | `outputs/reports/forecast_evaluation_report.md` | narasi hasil, keterbatasan, panduan integrasi |
 | `outputs/reports/dataset_idr_validation_report.md` | laporan validasi dataset IDR terakhir (dibuat ulang, jangan disunting) |

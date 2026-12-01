@@ -96,6 +96,6 @@
     "random_state": 42,
     "dataset_env": "FINMIND_DATASET=idr",
     "notebook": "notebooks/04_forecasting/02_train_evaluate_forecaster.ipynb",
-    "dibuat_pada": "2026-11-30 01:12:37"
+    "dibuat_pada": "2026-12-01 19:56:06"
   }
 }

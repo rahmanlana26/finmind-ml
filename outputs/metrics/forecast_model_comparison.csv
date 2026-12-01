@@ -4,7 +4,7 @@ Baseline (Global Train Mean),baseline,val_rmse,,False,120368.69,149834.05,25.83,
 Baseline (Student Train Mean),baseline,val_rmse,,False,113597.23,141375.11,24.37,103984.32,130037.55,23.07,105789.02,132485.55,23.22,36.33,-1.15,Baseline Pembanding
 Linear Regression,ml_candidate,val_rmse,1.0,False,105379.68,133789.82,22.61,155924.38,181446.26,34.59,162213.45,185757.41,35.61,2.37,13.0,Ditolak (Overfitting Parah)
 Ridge Regression (L2),ml_candidate,val_rmse,2.0,False,105565.82,133929.92,22.65,139779.44,163899.51,31.01,133816.47,157464.72,29.38,19.46,6.73,Lolos Kriteria Teknis
-Lasso Regression (L1),ml_candidate,val_rmse,3.0,False,105380.36,133789.84,22.61,155798.43,181297.18,34.57,161893.72,185430.39,35.54,2.56,12.93,Ditolak (Overfitting Parah)
+Lasso Regression (L1),ml_candidate,val_rmse,3.0,False,105380.36,133789.84,22.61,155798.7,181297.45,34.57,161893.79,185430.36,35.54,2.56,12.93,Ditolak (Overfitting Parah)
 ElasticNet,ml_candidate,val_rmse,4.0,False,107753.19,135775.44,23.12,107161.29,131253.11,23.77,106418.92,133492.7,23.36,35.95,0.24,Lolos Kriteria Teknis
 Huber Regressor (Robust),ml_candidate,val_rmse,5.0,False,116572.31,149780.49,25.01,104960.14,134043.87,23.29,107014.25,137965.11,23.49,35.59,-1.52,Lolos Kriteria Teknis
 Random Forest Regressor,ml_candidate,val_rmse,7.0,True,84645.65,109550.02,18.16,89780.98,113795.36,19.92,84815.43,108462.29,18.62,48.95,0.46,Lolos Kriteria Teknis

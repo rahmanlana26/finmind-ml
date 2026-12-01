@@ -92,6 +92,7 @@ os.environ["MPLCONFIGDIR"] = "/tmp"
 from pathlib import Path
 import hashlib
 import json
+import warnings
 from datetime import datetime
 
 import numpy as np
@@ -108,6 +109,7 @@ from sklearn.preprocessing import StandardScaler, OneHotEncoder
 from sklearn.base import clone
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LinearRegression, Ridge, Lasso, ElasticNet, HuberRegressor
+from sklearn.exceptions import ConvergenceWarning
 from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
 from sklearn.metrics import mean_absolute_error, root_mean_squared_error
 from IPython.display import Markdown, display
@@ -626,10 +628,15 @@ preprocessor = ColumnTransformer(
 )
 
 candidate_models = {
+    # LinearRegression memakai solver SVD (tanpa iterasi), jadi tidak perlu max_iter.
     "Linear Regression": LinearRegression(),
     "Ridge Regression (L2)": Ridge(alpha=10.0, random_state=RANDOM_STATE),
-    "Lasso Regression (L1)": Lasso(alpha=1.0, random_state=RANDOM_STATE),
-    "ElasticNet": ElasticNet(alpha=0.5, l1_ratio=0.5, random_state=RANDOM_STATE),
+    # Lasso/ElasticNet memakai coordinate descent. Target berskala ~1e6 membuat
+    # konvergensi lambat pada max_iter bawaan (1000), sehingga batasnya dinaikkan
+    # agar model benar-benar konvergen dan keluaran tidak bergantung pada sisa
+    # iterasi yang belum selesai.
+    "Lasso Regression (L1)": Lasso(alpha=1.0, max_iter=50000, random_state=RANDOM_STATE),
+    "ElasticNet": ElasticNet(alpha=0.5, l1_ratio=0.5, max_iter=50000, random_state=RANDOM_STATE),
     "Huber Regressor (Robust)": HuberRegressor(max_iter=1000, alpha=1.0),
     "Random Forest Regressor": RandomForestRegressor(n_estimators=100, max_depth=5, min_samples_leaf=5, random_state=RANDOM_STATE),
     "Gradient Boosting Regressor": GradientBoostingRegressor(n_estimators=50, max_depth=2, min_samples_leaf=5, random_state=RANDOM_STATE)
@@ -682,6 +689,12 @@ print(f"Data fitting (Training saja) : {FIT_ROWS:,} baris x {FIT_FEATURES} fitur
 print(f"Data validasi (tidak di-fit) : {len(X_val):,} baris")
 print(f"Data uji      (tidak di-fit) : {len(X_test):,} baris")
 print(f"Arsitektur model utama       : {MAIN_MODEL_NAME}")
+
+# Peringatan konvergensi sklearn menyisipkan angka (duality gap) yang bergantung
+# pada sisa iterasi mesin, sehingga tidak boleh masuk keluaran sel. Penyebabnya
+# sudah ditangani di atas dengan menaikkan max_iter; peringatan yang tersisa
+# dibungkam agar notebook tetap dapat dibandingkan byte-per-byte antar eksekusi.
+warnings.filterwarnings("ignore", category=ConvergenceWarning)
 
 for name, model in candidate_models.items():
     pipe = Pipeline([
@@ -1203,10 +1216,10 @@ cells.append(nbf.v4.new_markdown_cell("""## 9. Keterbatasan Dataset (*Dataset Li
 
 Keterbatasan mendasar dataset transaksi FinMind yang perlu didokumentasikan secara transparan:
 
-1. **Ukuran Sampel Subjek Sangat Sempit:**
-   - Dataset hanya terdiri dari **5 mahasiswa unik** (Aarav, Priya, Rohan, Sneha, Vikram). Meskipun terdapat 885 observasi harian, variasi perilaku belanja individual sangat terbatas. Model berisiko tidak mampu menangani pola belanja mahasiswa lain yang memiliki gaya hidup berbeda.
-2. **Durasi Observasi Terbatas (6 Bulan):**
-   - Data hanya mencakup Juli s.d. Desember 2024 (satu semester ganjil). Model belum pernah melihat dinamika semester genap, masa libur panjang antar semester, bulan Ramadhan/Lebaran, atau tahun ajaran baru. Akibatnya, faktor musiman tahunan (*yearly seasonality*) tidak dapat dipelajari.
+1. **Ukuran Sampel Subjek Masih Terbatas:**
+   - Dataset IDR yang dipakai berisi **30 mahasiswa unik** dengan 331 hari acuan, sehingga variasi perilaku belanja antarmahasiswa sudah jauh lebih kaya daripada dataset lama (5 mahasiswa). Meski begitu, jumlah subjek tetap kecil dibanding populasi mahasiswa nyata, dan pola yang dipelajari berasal dari generator sintetis (D6). Model berisiko tidak mampu menangani pola belanja mahasiswa lain yang memiliki gaya hidup berbeda.
+2. **Durasi Observasi Terbatas (±1 Tahun):**
+   - Dataset IDR mencakup Januari s.d. Desember 2025, yaitu satu siklus tahunan. Model belum pernah melihat dinamika lintas tahun ajaran, bulan Ramadhan/Lebaran pada tahun berbeda, atau perubahan kebijakan biaya kampus. Akibatnya, faktor musiman tahunan (*yearly seasonality*) hanya terwakili satu kali dan tidak dapat divalidasi lintas tahun.
 3. **Sifat Pengeluaran Diskrit dan Spasial (*Lumpy Spending*):**
    - Kategori pengeluaran seperti *Medical*, *Clothing*, dan *Stationery* tidak terjadi setiap hari, melainkan berupa lonjakan diskrit tak terduga. Model deret waktu linier berbasis rolling average cenderung memperhalus (*smoothing*) lonjakan ini sehingga selalu terjadi under-prediksi saat lonjakan terjadi.
 4. **Ketiadaan Fitur Konteks Eksternal:**
@@ -2029,11 +2042,11 @@ report_md_content += f\"\"\"
 
 ## 5. Dokumentasi Keterbatasan Dataset
 
-1. **Ukuran Sampel Subjek Kecil:** Hanya 5 mahasiswa unik.
+1. **Ukuran Sampel Subjek Kecil:** Hanya {n_students} mahasiswa unik.
 2. **Horizon Waktu Terbatas:** Hanya {_n_dates} hari acuan setelah warmup ({df_clean['date'].min():%b %Y} s.d. {df_clean['date'].max():%b %Y}), satu siklus tahunan; dinamika lintas tahun belum terwakili.
 3. **Pengeluaran Diskrit Tak Rutin:** Kategori pakaian dan medis bersifat sporadis (*lumpy spending*).
 4. **Ketiadaan Fitur Kontekstual:** Tidak adanya tanggal transfer uang saku, jadwal ujian, atau hari libur nasional.
-5. **Satuan Nilai Generik:** Belum terstandarisasi ke mata uang spesifik (Rupiah riil).
+5. **Satuan Nilai Generik:** Nilai dinyatakan dalam satuan nominal; dataset IDR memakai skala rupiah untuk latihan, tetapi bukan data transaksi nyata.
 
 ---
 

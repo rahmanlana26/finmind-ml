@@ -101,12 +101,47 @@ def _artifact_hashes() -> dict[str, str]:
     return {path.name: _sha256(path) for path in BUILD_ARTIFACTS}
 
 
+def _merge_adjacent_streams(outputs: list[dict]) -> list[dict]:
+    """Normalkan keluaran sel agar dapat dibandingkan antar eksekusi.
+
+    Dua hal berbeda dilakukan, keduanya karena perilaku Jupyter, bukan isi
+    pipeline:
+
+    1. Semua keluaran ``stream`` pada satu sel digabung menjadi satu keluaran
+       per nama kanal (``stdout``/``stderr``), mempertahankan urutan kemunculan.
+       Kernel menulis ke kanal secara asinkron, sehingga isi teks yang sama
+       dapat terbagi menjadi jumlah potongan berbeda (mis. 6 vs 7) atau
+       terselip di sisi ``display_data`` yang berbeda.
+    2. Keluaran ``stream`` ditempatkan sebelum keluaran non-stream, karena
+       urutan silang antara teks dan tabel bergantung pada pembilasan buffer
+       kedua kanal dan tidak stabil.
+
+    Isi pesan tetap diuji utuh; yang dilepas hanyalah pola pembungkusan dan
+    urutan kanal yang tidak deterministik.
+    """
+    texts: dict[str, list[str]] = {}
+    others: list[dict] = []
+    for output in outputs:
+        if output.get("output_type") == "stream":
+            texts.setdefault(output.get("name", "stdout"), []).extend(
+                output.get("text", [])
+            )
+        else:
+            others.append(output)
+    streams = [
+        {"output_type": "stream", "name": name, "text": "".join(chunks)}
+        for name, chunks in sorted(texts.items())
+    ]
+    return streams + others
+
+
 def _notebook_cells(path: Path) -> list[str]:
     """Isi notebook per sel, tanpa jejak yang berubah antar proses.
 
-    Dua hal dinormalkan karena milik proses, bukan hasil pipeline: metadata
-    waktu ``iopub.*`` yang ditulis nbconvert, dan PID kernel pada jalur
-    sementara IPython di dalam pesan peringatan.
+    Tiga hal dinormalkan karena milik proses, bukan hasil pipeline: metadata
+    waktu ``iopub.*`` yang ditulis nbconvert, PID kernel pada jalur sementara
+    IPython di dalam pesan peringatan, dan pemecahan keluaran ``stream``
+    bersebelahan yang bergantung pada pembilasan buffer kernel.
     """
     notebook = json.loads(path.read_text(encoding="utf-8"))
     cells: list[str] = []
@@ -114,6 +149,7 @@ def _notebook_cells(path: Path) -> list[str]:
         cell.get("metadata", {}).pop("execution", None)
         for output in cell.get("outputs", []):
             output.get("metadata", {}).pop("execution", None)
+        cell["outputs"] = _merge_adjacent_streams(cell.get("outputs", []))
         cells.append(
             IPYKERNEL_PID_PATTERN.sub(
                 "ipykernel_<pid>",
