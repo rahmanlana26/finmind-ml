@@ -26,7 +26,9 @@ findmind-ml/
 ├── .venv/                                 # Virtual environment (lokal, tidak di-commit)
 ├── data/
 │   ├── raw/
-│   │   └── expenses.csv                   # Dataset transaksi (satu-satunya sumber data)
+│   │   ├── expenses.csv                   # Dataset lama (INR) - referensi & pembanding
+│   │   ├── expenses_idr_synthetic.csv     # Dataset utama (IDR), dari scripts/generate_finmind_idr_dataset.py
+│   │   └── README_expenses_idr_synthetic.md  # Cara dataset IDR dibentuk + asumsinya
 │   └── processed/                         # Hasil olahan notebook preprocessing
 ├── notebooks/
 │   ├── 01_exploration/
@@ -41,8 +43,10 @@ findmind-ml/
 │       ├── 01_build_forecast_dataset.ipynb
 │       └── 02_train_evaluate_forecaster.ipynb
 ├── models/
-│   ├── expense_forecaster.joblib          # Artefak model terpilih (dibuat notebook 04)
-│   └── forecast_metadata.json             # Metadata fitur & konfigurasi inferensi
+│   ├── expense_forecaster.joblib          # Artefak PRODUKSI (dibaca API/CLI)
+│   ├── forecast_metadata.json             # Metadata fitur & konfigurasi inferensi
+│   ├── expense_forecaster_candidate.joblib # Artefak KANDIDAT (Linear Regression, belum dipromosikan)
+│   └── forecast_metadata_candidate.json   # Metadata pendamping artefak kandidat
 ├── src/
 │   └── finmind_ml/
 │       ├── __init__.py                      # Ekspor modul paket
@@ -50,6 +54,9 @@ findmind-ml/
 │       ├── forecasting.py                   # Muat artefak + hasilkan prediksi 7 hari
 │       └── recommendation.py                # Prediksi -> rekomendasi anggaran (proyeksi + laju 28 hari)
 ├── scripts/
+│   ├── generate_finmind_idr_dataset.py      # Generator dataset IDR sintetis (deterministik)
+│   ├── validate_idr_dataset.py              # Gerbang kualitas dataset IDR sebelum praproses
+│   ├── verify_dataset_feature_contract.py   # Bukti dataset IDR menghasilkan 35 fitur yang sama
 │   ├── predict_forecast.py                  # Prediksi dari terminal tanpa notebook
 │   ├── recommend.py                         # Rekomendasi anggaran 7 hari (keluaran JSON)
 │   ├── verify_pipeline_parity.py            # Bukti fitur modul = fitur training
@@ -61,40 +68,50 @@ findmind-ml/
 │   ├── main.py                              # FastAPI: POST /predict, POST /recommend, GET /health
 │   └── test_api.py                          # Bukti API = modul = CLI (gaya kode keluar)
 ├── docs/
-│   ├── DECISIONS.md                         # Keputusan D0-D5 yang sudah diambil + yang masih terbuka
+│   ├── DECISIONS.md                         # Keputusan D0-D9 yang sudah diambil + yang masih terbuka
 │   └── HANDOVER.md                          # Serah terima: status, batasan, langkah lanjut
 ├── outputs/
 │   ├── figures/                             # Visualisasi
 │   ├── metrics/                             # Metrik evaluasi + contoh keluaran inferensi/rekomendasi
-│   └── reports/                             # Laporan
+│   ├── reports/                             # Laporan
+│   └── validation/                          # Ringkasan validasi dataset (JSON)
 ├── .gitignore                               # Daftar file/folder yang tidak di-commit
 ├── build_forecasting_notebook.py            # Generator notebook 04_forecasting/02
 ├── requirements.txt                         # Daftar dependensi Python
 └── README.md
 ```
 
-Proyek ini bekerja pada satu jalur data saja: `data/raw/expenses.csv`. Isi
-`data/processed/` dan `outputs/` dibentuk ulang oleh notebook, bukan disimpan
-sebagai sumber, sehingga dapat dihapus kapan pun tanpa kehilangan data. Urutan
-notebook mengikuti tahap: eksplorasi, validasi, pembentukan fitur, lalu
-eksperimen clustering.
+Proyek ini bekerja pada dua dataset mentah yang hidup berdampingan:
+`data/raw/expenses_idr_synthetic.csv` (dataset utama, nominal Rupiah) dan
+`data/raw/expenses.csv` (dataset lama, nominal INR, dipakai sebagai referensi
+dan pembanding). Isi `data/processed/` dan `outputs/` dibentuk ulang oleh
+notebook, bukan disimpan sebagai sumber, sehingga dapat dihapus kapan pun tanpa
+kehilangan data. Urutan notebook mengikuti tahap: eksplorasi, validasi,
+pembentukan fitur, lalu eksperimen clustering.
 
 Notebook preprocessing menghasilkan dua butir agregasi dari sumber yang sama:
 fitur **bulanan** (30 baris) untuk eksperimen clustering, dan pengeluaran
-**harian** (920 baris) untuk pemodelan pengeluaran harian.
+**harian** (10.950 baris pada dataset IDR, 920 baris pada dataset lama) untuk
+pemodelan pengeluaran harian.
 
 ## Alur Kerja
 
-1. Dataset mentah `expenses.csv` ditempatkan di `data/raw/`.
-2. `notebooks/01_exploration/01_expenses_eda.ipynb` memetakan pola data tanpa
+1. Dataset mentah ditempatkan di `data/raw/`. Dataset utama adalah
+   `expenses_idr_synthetic.csv` (nominal IDR); `expenses.csv` (INR) tetap ada
+   sebagai pembanding. Cara dataset IDR dibentuk beserta asumsinya ada di
+   `data/raw/README_expenses_idr_synthetic.md`, dan dapat dihasilkan ulang
+   dengan `scripts/generate_finmind_idr_dataset.py`.
+2. `scripts/validate_idr_dataset.py` memeriksa kelayakan dataset sebelum masuk
+   praproses (lihat [Memeriksa Kualitas Dataset](#memeriksa-kualitas-dataset-nominal-idr)).
+3. `notebooks/01_exploration/01_expenses_eda.ipynb` memetakan pola data tanpa
    menulis file apa pun.
-3. `notebooks/02_preprocessing/01_validate_expenses_dataset.ipynb` memeriksa
+4. `notebooks/02_preprocessing/01_validate_expenses_dataset.ipynb` memeriksa
    kualitas dan kelayakan data.
-4. `notebooks/02_preprocessing/02_prepare_expenses_clustering_data.ipynb`
+5. `notebooks/02_preprocessing/02_prepare_expenses_clustering_data.ipynb`
    membentuk matriks fitur bulanan ke `data/processed/`.
-5. `notebooks/02_preprocessing/03_prepare_daily_features.ipynb` mengagregasi
+6. `notebooks/02_preprocessing/03_prepare_daily_features.ipynb` mengagregasi
    transaksi menjadi pengeluaran harian per mahasiswa ke `data/processed/`.
-6. `notebooks/03_clustering/02_expenses_kmeans_experiments.ipynb` menjalankan
+7. `notebooks/03_clustering/02_expenses_kmeans_experiments.ipynb` menjalankan
    dan mengevaluasi K-Means, dengan hasil di `outputs/`.
 
 ## Prasyarat
@@ -311,9 +328,10 @@ prediksi: `0` berhasil, `1` kesalahan lain, `2` input tidak valid, `3` riwayat
 kurang dari 28 hari.
 
 **Batas yang disengaja.** Keluaran ini **tidak** memuat saran tindakan seperti
-"kurangi jajan 15%". Data hanya memuat 5 mahasiswa selama 6 bulan, sehingga tidak
-ada dasar normatif untuk menyatakan berapa yang *seharusnya* dikeluarkan. Alasan
-lengkapnya ada pada keputusan **D3** di [`docs/DECISIONS.md`](docs/DECISIONS.md).
+"kurangi jajan 15%". Data hanya memuat 30 mahasiswa sintetis selama ~11 bulan,
+sehingga tidak ada dasar normatif untuk menyatakan berapa yang *seharusnya*
+dikeluarkan. Alasan lengkapnya ada pada keputusan **D3** di
+[`docs/DECISIONS.md`](docs/DECISIONS.md).
 Opsi berbasis clustering juga ditolak (keputusan **D2**) karena eksperimen
 K-Means tidak menghasilkan segmentasi yang layak dipakai.
 
@@ -442,6 +460,167 @@ Batas yang perlu diketahui:
 - Keluaran `scripts/recommend.py` ikut byte-identik antar dua eksekusi, karena
   seluruh angkanya berasal dari artefak dan kolom fitur yang sama.
 
+## Memeriksa Kualitas Dataset (Nominal IDR)
+
+`scripts/validate_idr_dataset.py` adalah gerbang antara dataset mentah dan
+praproses. Dataset yang akan dipakai harus lolos pemeriksaan di sini lebih dulu,
+sehingga kesalahan data tertangkap sebelum menjadi fitur model.
+
+```bash
+# dataset bawaan (data/raw/expenses_idr_synthetic.csv) + laporan JSON & Markdown
+python scripts/validate_idr_dataset.py
+
+# dataset lain, mis. dataset lama sebagai pembanding
+python scripts/validate_idr_dataset.py --data data/raw/expenses.csv
+
+# tanpa menulis laporan
+python scripts/validate_idr_dataset.py --no-report --no-json
+```
+
+Kode keluar `0` bila seluruh pemeriksaan lulus, `1` bila ada yang gagal — jadi
+skrip ini dapat dipakai langsung di alur otomatis.
+
+Satu kali jalan menghasilkan **dua berkas**, keduanya otomatis dan tidak boleh
+disunting manual:
+
+| Berkas | Isi | Untuk siapa |
+| --- | --- | --- |
+| `outputs/validation/idr_dataset_validation.json` | ringkasan terstruktur: jumlah transaksi, mahasiswa, periode, distribusi kategori, statistik nominal, status tiap pemeriksaan | dibaca program / diolah lagi |
+| `outputs/reports/dataset_idr_validation_report.md` | versi naratif dari data yang sama, plus tabel per kategori | dibaca manusia |
+
+Berkas JSON **tetap ditulis ketika validasi gagal**, dengan `"status": "gagal"`,
+supaya kegagalan terekam dan bisa dilacak. Pada keadaan itu `ringkasan`,
+`statistik_nominal`, dan `distribusi_kategori` bernilai `null` — statistik atas
+data yang belum layak hanya menyesatkan. Untuk kasus berkas tidak ditemukan,
+yang dicatat hanya satu pemeriksaan `Berkas dapat dibaca` yang gagal.
+
+### Enam belas pemeriksaan
+
+| No | Pemeriksaan | Sifat |
+| ---: | --- | --- |
+| 1-3 | Kolom wajib ada, tidak ada kolom tak dikenal, urutan kolom sesuai kontrak | wajib lulus |
+| 4-6 | Tidak ada nilai kosong, nama mahasiswa terisi, kategori terisi | wajib lulus |
+| 7-8 | Tanggal berformat `YYYY-MM-DD` **dan** ada pada kalender | wajib lulus |
+| 9-12 | Nominal terbaca angka, tidak negatif, tidak nol, maksimal dua desimal | wajib lulus |
+| 13-15 | Tidak ada kategori tak dikenal, ketujuh kategori terwakili, penulisan konsisten | wajib lulus |
+| 16 | `preprocessing.validate_transactions` menerima seluruh baris | wajib lulus |
+
+Pemeriksaan nomor 16 menjalankan **praproses sungguhan** atas tabel mentah, jadi
+dataset dinyatakan layak hanya bila benar-benar diterima pipeline — bukan
+sekadar lolos pemeriksaan skrip ini.
+
+### Isi berkas JSON
+
+Kunci tingkat atasnya sengaja stabil agar dapat dibaca skrip lain:
+
+| Kunci | Isi |
+| --- | --- |
+| `status` | `"lulus"` atau `"gagal"` |
+| `dataset` | `path`, `nama_berkas`, `ukuran_byte` |
+| `validasi` | `jumlah_pemeriksaan`, `lulus`, `gagal` |
+| `kategori_resmi` | tujuh kategori kontrak, urut sesuai praproses |
+| `format_tanggal` | `%Y-%m-%d` |
+| `ringkasan` | jumlah transaksi & mahasiswa, `periode` (mulai, selesai, jumlah hari & bulan), `sel_mahasiswa_hari`, `cakupan_pct`, `hari_aktif_per_mahasiswa`, `duplikat_persis`, `total_nominal`, `transaksi_per_bulan` |
+| `statistik_nominal` | `total`, `rata_rata`, `std`, `min`, `q1`, `median`, `q3`, `max` |
+| `distribusi_kategori` | satu entri per kategori: jumlah transaksi, porsi transaksi & nominal, total, rata-rata, median, std, min/q1/q3/max, `outlier_iqr` |
+| `jumlah_transaksi_per_kategori` | hasil `value_counts()`, ketujuh kategori selalu muncul |
+| `describe_nominal_per_kategori` | hasil `groupby("category")["amount"].describe()`, angka identik dengan pandas |
+| `pemeriksaan` | 16 butir: `nama`, `lulus`, `keterangan` |
+| `catatan` | tiga batas yang disengaja (lihat di bawah) |
+
+Angka statistik dihitung dari kolom `amount` setelah dikonversi ke numerik, dan
+`sample_values`/`describe` sengaja dibaca dari tabel yang sudah diperiksa agar
+tidak ada artefak `<NA>` yang masuk ke laporan.
+
+**Lolos pemeriksaan teknis tidak membuktikan bahwa distribusi sintetis ini
+mewakili perilaku nyata mahasiswa Indonesia.** Seluruh distribusi nominal dan
+kategori adalah asumsi generator `scripts/generate_finmind_idr_dataset.py`;
+yang dibuktikan validasi hanyalah bahwa data itu **konsisten secara teknis** dan
+dapat diterima pipeline.
+
+### Duplikat dan outlier: dilaporkan, tidak digagalkan
+
+- **Duplikat persis** (495 baris pada dataset IDR) tidak menggagalkan validasi
+  dan tidak dihapus. Dua transaksi Food pada hari yang sama dengan kategori dan
+  nominal sama adalah kejadian wajar, dan praproses menjumlahkannya saat
+  agregasi harian.
+- **Outlier nominal per kategori** diukur dengan pagar IQR (1,5 x IQR) dan hanya
+  dilaporkan. Pengeluaran *lumpy* seperti biaya medis dan tagihan utilitas
+  bulanan memang wajar menjadi outlier.
+
+### Dataset ini sintetis
+
+Angka yang dilaporkan adalah **asumsi generator**
+(`scripts/generate_finmind_idr_dataset.py`), bukan deskripsi pengeluaran
+mahasiswa Indonesia. Rinciannya ada di
+[`data/raw/README_expenses_idr_synthetic.md`](data/raw/README_expenses_idr_synthetic.md).
+
+### Kompatibilitas dengan praproses: kontrak 35 fitur tidak berubah
+
+Lolos validasi berarti dataset **konsisten secara teknis**. Pertanyaan berikutnya
+adalah apakah ia **masih dapat diproses tanpa mengubah kontrak model**. Jawabannya
+ya, dan itu diuji, bukan diasumsikan:
+
+```bash
+python scripts/verify_dataset_feature_contract.py
+```
+
+Skrip itu menjalankan seluruh rantai praproses pada dataset IDR **dan** dataset
+lama, lalu memeriksa 28 hal. Yang terpenting:
+
+| Aspek | Hasil pada dataset IDR |
+| --- | --- |
+| `preprocessing.load_transactions` | diterima — 29.888 transaksi, 30 mahasiswa, 2025-01-01 s.d. 2025-12-31 |
+| `amount_cents` | representasi sen, `int64` — 72.538.800.000 sen = 725.388.000 nominal |
+| Agregasi per mahasiswa | tidak tercampur — total per mahasiswa dari transaksi = total dari tabel harian |
+| Tujuh kategori | semuanya terbentuk, dan `total_expense` = jumlah ketujuhnya |
+| `FEATURE_COLUMNS` | **35 kolom, nama dan urutan identik** dengan dataset lama |
+| Artefak model | 35 fitur modul = `feature_columns` pada `models/expense_forecaster.joblib` |
+| `NaN` pada fitur | hanya di 27 baris pertama tiap mahasiswa (warmup jendela 28 hari) |
+
+Karena kontraknya sama, `src/finmind_ml/preprocessing.py` **tidak diubah** dan
+`PREPROCESSING_VERSION` tetap `1.0.0`. Yang berbeda antar dataset hanya
+**nilainya**, dan itu memang diharapkan: nominal IDR bukan nominal INR.
+
+```text
+dataset lama :  1.816 transaksi →   920 baris harian →    885 baris training →   750 siap latih
+dataset IDR  : 29.888 transaksi → 10.950 baris harian → 10.740 baris training → 9.930 siap latih
+```
+
+Artefak di `models/` kini **dilatih ulang pada dataset IDR** (`FINMIND_DATASET=idr`
+pada notebook 02). Pemisahan **kronologis 70/15/15** dihitung dari data, bukan
+tanggal tetap, dengan **purge 7 hari di setiap batas**:
+
+| Kelompok | Rentang tanggal acuan | Hari | Baris |
+| --- | --- | ---: | ---: |
+| Latih | 2025-01-28 s.d. 2025-09-01 | 217 | 6.510 |
+| Purge 1 (dibuang) | 2025-09-02 s.d. 2025-09-08 | 7 | 210 |
+| Validasi | 2025-09-09 s.d. 2025-10-28 | 50 | 1.500 |
+| Purge 2 (dibuang) | 2025-10-29 s.d. 2025-11-04 | 7 | 210 |
+| Uji | 2025-11-05 s.d. 2025-12-24 | 50 | 1.500 |
+
+Konfigurasi model dipilih memakai **validation RMSE**; data uji dipakai sekali
+untuk pelaporan. Ringkasannya dibekukan ke
+`outputs/splits/idr_split_summary.json`. Model terpilih **Random Forest
+Regressor** dengan test RMSE 108462.29, MAE 84815.43, dan WAPE 18.62% —
+mengungguli baseline terbaik (Student Train Mean, RMSE 132485.55). Alasannya
+dicatat pada **D6**, **D7**, dan **D8** di
+[`docs/DECISIONS.md`](docs/DECISIONS.md).
+
+Arsitektur model utama FinMind-ML adalah **Linear Regression**. Model itu dilatih
+ulang pada dataset IDR dan disimpan sebagai artefak **kandidat**
+(`models/expense_forecaster_candidate.joblib`), terpisah dari artefak produksi.
+Hasilnya: test RMSE 185757.41, MAE 162213.45, WAPE 35.61% — **belum** mengungguli
+baseline, sehingga tidak dipromosikan (D9, O4). Perbandingan angkanya dibekukan di
+`outputs/metrics/candidate_vs_production.json`; artefak produksi tidak berubah.
+
+### Daftar kategori terkunci
+
+Skrip membandingkan daftar kategorinya dengan
+`preprocessing.RAW_CATEGORIES` saat diimpor dan berhenti dengan `RuntimeError`
+bila keduanya berbeda. Dengan begitu penambahan kategori di praproses tidak
+pernah membuat dataset dilaporkan "lulus" memakai daftar kategori yang basi.
+
 ## Kebijakan .gitignore
 
 - `.venv/` diabaikan karena dapat dibuat ulang dari `requirements.txt`.
@@ -452,6 +631,13 @@ Batas yang perlu diketahui:
   contoh keluaran inferensi pada dokumentasi.
 - `outputs/metrics/recommendation_example.json` juga dilacak karena menjadi contoh
   keluaran rekomendasi sekaligus calon kontrak API.
+- `outputs/reports/*.md` **sengaja dilacak**, termasuk
+  `dataset_idr_validation_report.md`, sama seperti
+  `forecast_evaluation_report.md`. Berkas ini adalah hasil yang dibangkitkan
+  ulang, jadi jangan disunting manual.
+- `outputs/validation/*.json` juga **sengaja dilacak** (mis.
+  `idr_dataset_validation.json`). Berkas ini bukti keadaan dataset pada saat
+  diperiksa, sehingga berguna dibandingkan antar perubahan dataset.
 
 **Yang perlu diketahui.** Pola untuk `data/raw/*.csv` dan `data/processed/*.csv`
 ada di `.gitignore` tetapi **dikomentari**, sehingga tidak pernah berlaku. Selain
@@ -470,6 +656,9 @@ dengan `git rm --cached`; keputusan itu milik pemilik repo (butir **O1** pada
 - [x] Seluruh library dasar berhasil dipasang dan diimpor.
 - [x] VS Code dan Jupyter diarahkan ke interpreter proyek.
 - [x] `requirements.txt`, `.gitignore`, dan `README.md` disiapkan.
+- [x] Dataset IDR sintetis tersedia beserta dokumentasi dan generatornya (`data/raw/expenses_idr_synthetic.csv`).
+- [x] Gerbang validasi dataset IDR sebelum praproses (`scripts/validate_idr_dataset.py`).
+- [x] Bukti dataset IDR menghasilkan kontrak 35 fitur yang sama (`scripts/verify_dataset_feature_contract.py`).
 - [x] Eksplorasi data `expenses.csv` (`01_expenses_eda.ipynb`).
 - [x] Validasi dataset transaksi (`01_validate_expenses_dataset.ipynb`).
 - [x] Pembentukan matriks fitur bulanan (`02_prepare_expenses_clustering_data.ipynb`).
@@ -480,10 +669,11 @@ dengan `git rm --cached`; keputusan itu milik pemilik repo (butir **O1** pada
 - [x] Konfigurasi final model dan artefak forecaster (`models/expense_forecaster.joblib`).
 - [x] Modul praproses dan inferensi yang dapat dipanggil tanpa notebook (`src/finmind_ml/`).
 - [x] Metadata model untuk inferensi (`models/forecast_metadata.json`).
+- [x] Pelatihan ulang artefak kandidat Linear Regression, fit Training-only, tanpa menimpa produksi (`models/expense_forecaster_candidate.joblib`, §10b notebook 02; D9).
 - [x] Prediksi dari terminal (`scripts/predict_forecast.py`).
 - [x] Bukti kesesuaian fitur modul dengan training (`scripts/verify_pipeline_parity.py`).
 - [x] Bukti determinisme dan reproduksibilitas artefak (`scripts/verify_determinism.py`).
-- [x] Keputusan formal D0–D4 beserta alasannya (`docs/DECISIONS.md`).
+- [x] Keputusan formal D0–D9 beserta alasannya (`docs/DECISIONS.md`).
 - [x] Modul rekomendasi anggaran (`src/finmind_ml/recommendation.py`).
 - [x] Rekomendasi dari terminal dengan keluaran JSON (`scripts/recommend.py`).
 - [x] Bukti rekomendasi tidak menambah angka baru (`scripts/verify_recommendation_parity.py`).

@@ -7,26 +7,32 @@ merawat, atau melanjutkan modul ini tanpa bertanya ke penulisnya.
 
 ## 1. Ringkasan
 
-Model forecasting sudah dapat dipakai **tanpa notebook**. Empat jalur tersedia:
+Model forecasting sudah dapat dipakai **tanpa notebook**. Lima jalur tersedia:
 
 | Kebutuhan | Cara pakai |
 | --- | --- |
+| Memeriksa kelayakan dataset IDR | `python scripts/validate_idr_dataset.py` |
+| Menghasilkan ulang dataset IDR | `python scripts/generate_finmind_idr_dataset.py --overwrite` |
 | Prediksi cepat dari terminal | `python scripts/predict_forecast.py` |
 | Rekomendasi anggaran dari terminal | `python scripts/recommend.py` |
 | Prediksi/rekomendasi dari kode Python | `from finmind_ml import preprocessing, forecasting, recommendation` |
 | Membangun ulang artefak | jalankan notebook 04 (lihat §3) |
 
-Rantai pemakaiannya: `data/raw/expenses.csv` → `finmind_ml.preprocessing` →
-`finmind_ml.forecasting` + `models/expense_forecaster.joblib` → CSV prediksi →
-`finmind_ml.recommendation` → JSON rekomendasi.
+Rantai pemakaiannya: `data/raw/expenses_idr_synthetic.csv` →
+`finmind_ml.preprocessing` → `finmind_ml.forecasting` +
+`models/expense_forecaster.joblib` → CSV prediksi →
+`finmind_ml.recommendation` → JSON rekomendasi. Dataset lama
+`data/raw/expenses.csv` (nominal INR) tetap ada sebagai referensi dan pembanding,
+dan masih dapat dipakai pada seluruh rantai yang sama.
 
-**Hasil ilmiah yang harus dibaca apa adanya.** Model terpilih Linear Regression
-dengan Test RMSE **166.34**, MAE **136.62**, dan WAPE **29.09%**. Baseline
-terbaik (Student Train Mean) mencapai RMSE **165.67**, sehingga
-`ml_beats_baseline: false` dan status artefak
-`LAYAK_PROTOTIPE_V1_NILAI_TAMBAH_ML_BELUM_TERBUKTI`. Artinya: pipeline benar dan
-prediksi boleh dipakai sebagai estimasi anggaran berinterval ±205 nominal, tetapi
-**tidak boleh dipromosikan** sebagai model yang mengungguli baseline.
+**Hasil ilmiah yang harus dibaca apa adanya.** Model terpilih **Random Forest
+Regressor** dengan Test RMSE **114669.04**, MAE **89287.92**, dan WAPE **18.99%**.
+Baseline terbaik (Student Train Mean) mencapai RMSE **140941.16** (WAPE 23.58%),
+sehingga `ml_beats_baseline: true` dan status artefak `LAYAK_PROTOTIPE_V1`
+(5 dari 5 kriteria lolos). Artinya: prediksi boleh dipakai sebagai estimasi
+anggaran berinterval ±133932 nominal, dan model **terbukti mengungguli baseline**
+pada dataset IDR ini — tetapi tetap merupakan prototipe, bukan model produksi,
+karena data latihnya sintetis (lihat D6 dan D8).
 
 Rekomendasi yang dibangun di atas prediksi **tidak** menambah angka baru: ia hanya
 membandingkan proyeksi dengan laju 28 hari terakhir dan **tidak** memberi saran
@@ -39,6 +45,8 @@ Jalankan dari akar repo, di dalam `.venv/` yang aktif:
 
 | Perintah | Hasil yang diharapkan |
 | --- | --- |
+| `python scripts/validate_idr_dataset.py` | `16/16 pemeriksaan lulus`, exit `0`, JSON + laporan Markdown ditulis |
+| `python scripts/verify_dataset_feature_contract.py` | `28 lulus / 0 gagal` — dataset IDR menghasilkan 35 fitur yang sama dengan dataset lama |
 | `python scripts/verify_pipeline_parity.py` | `29 lulus / 0 gagal`, selisih nilai `0.000e+00` |
 | `python scripts/verify_recommendation_parity.py` | `29 lulus / 0 gagal`, selisih nilai `0.000e+00` |
 | `python scripts/verify_determinism.py` | `11 lulus / 0 gagal` (beberapa detik) |
@@ -52,12 +60,29 @@ ada yang gagal. Kedua skrip CLI memakai kode `0`–`3` (lihat §5.4). Untuk menc
 lapisan HTTP secara manual: `uvicorn api.main:app --port 8000`, lalu buka
 `http://127.0.0.1:8000/docs`.
 
+`scripts/validate_idr_dataset.py` memakai kode `0`/`1` seperti skrip verifikasi:
+`0` berarti seluruh 16 pemeriksaan lulus, `1` berarti ada yang gagal atau berkas
+tidak dapat dibaca. Skrip ini **tidak** memakai kode `2`/`3`, karena ia tidak
+menghasilkan prediksi.
+
+Sekali jalan skrip itu menulis **dua** berkas: JSON terstruktur di
+`outputs/validation/idr_dataset_validation.json` (dibaca program; tetap ditulis
+walau gagal, dengan `"status": "gagal"`) dan laporan naratif di
+`outputs/reports/dataset_idr_validation_report.md`. Keduanya hasil program —
+jangan disunting tangan. Flag `--no-json`/`--no-report` mematikan masing-masing.
+
 ## 3. Membangun ulang dari nol
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+
+# Langkah 0 - pastikan dataset IDR layak sebelum praproses (exit 0 = lulus)
+# menulis outputs/validation/idr_dataset_validation.json + laporan Markdown
+python scripts/validate_idr_dataset.py
+# pastikan kontrak 35 fitur tidak berubah karena pergantian dataset
+python scripts/verify_dataset_feature_contract.py
 
 # Langkah 1 - praproses: data/raw/expenses.csv -> data/processed/expenses_daily_*.csv
 jupyter nbconvert --to notebook --execute --inplace notebooks/02_preprocessing/03_prepare_daily_features.ipynb
@@ -94,15 +119,21 @@ pada `README.md`.
 
 | Artefak | Dihasilkan oleh | Dipakai oleh | Dilacak git? |
 | --- | --- | --- | --- |
-| `data/raw/expenses.csv` | sumber manual (privat) | seluruh rantai | **ya** — lihat catatan di bawah |
+| `data/raw/expenses_idr_synthetic.csv` | `scripts/generate_finmind_idr_dataset.py` | validasi IDR, seluruh rantai | **belum** — lihat catatan di bawah |
+| `data/raw/expenses.csv` | sumber manual (privat) | pembanding, rantai lama | **ya** — lihat catatan di bawah |
 | `data/processed/expenses_daily_aggregated.csv` | notebook `03_prepare_daily_features` | notebook `01_build_forecast_dataset` | **ya** |
 | `data/processed/expenses_daily_features.csv` | notebook `03_prepare_daily_features` | notebook `01_build_forecast_dataset` | **ya** |
 | `data/processed/forecast_training.csv` | notebook `01_build_forecast_dataset` | notebook `02_train_evaluate_forecaster` | **ya** |
 | `models/expense_forecaster.joblib` | notebook `02_train_evaluate_forecaster` | `finmind_ml.forecasting`, CLI | ya |
 | `models/forecast_metadata.json` | notebook `02_train_evaluate_forecaster` | `finmind_ml.forecasting`, CLI | ya |
+| `models/expense_forecaster_candidate.joblib` | notebook `02_train_evaluate_forecaster` (§10b, TAHAP 6) | **belum dipakai kode mana pun** — kandidat Linear Regression, menunggu D9/O4 | ya (sengaja) |
+| `models/forecast_metadata_candidate.json` | notebook `02_train_evaluate_forecaster` (§10b) | pemeriksaan manual | ya (sengaja) |
+| `outputs/metrics/candidate_vs_production.json` | notebook `02_train_evaluate_forecaster` (§10b) | bukti D9/O4 | ya (sengaja) |
 | `outputs/metrics/forecast_model_comparison.csv` | notebook `02_train_evaluate_forecaster` | laporan, dokumentasi | **ya** |
 | `outputs/figures/forecast_vs_actual.png` | notebook `02_train_evaluate_forecaster` | laporan | **ya** |
 | `outputs/reports/forecast_evaluation_report.md` | notebook `02_train_evaluate_forecaster` | laporan | ya |
+| `outputs/reports/dataset_idr_validation_report.md` | `scripts/validate_idr_dataset.py` | laporan validasi dataset (naratif) | ya (sengaja) |
+| `outputs/validation/idr_dataset_validation.json` | `scripts/validate_idr_dataset.py` | ringkasan validasi terstruktur | ya (sengaja) |
 | `outputs/metrics/forecast_inference_example.csv` | `scripts/predict_forecast.py` | contoh keluaran di dokumentasi | ya (sengaja) |
 | `outputs/metrics/recommendation_example.json` | `scripts/recommend.py` | contoh keluaran + **golden file** kontrak API (D5) | ya (sengaja) |
 
@@ -128,6 +159,13 @@ disertai persetujuan pemilik repo. Itu keputusan yang tercatat sebagai butir
 **O1** pada [`DECISIONS.md`](DECISIONS.md) dan sengaja belum diambil di sini.
 Selama belum diputuskan, dokumen ini menuliskan keadaan yang sebenarnya.
 
+**Dataset IDR sintetis masih belum terlacak.** Saat dokumen ini ditulis,
+`data/raw/expenses_idr_synthetic.csv` belum pernah di-commit sehingga muncul
+sebagai `??` pada `git status`, meskipun polanya tidak diabaikan `.gitignore`.
+Berkas ini bukan data pribadi dan aman untuk di-commit; perintahnya
+`git add data/raw/expenses_idr_synthetic.csv`. Keputusan memasukkan dataset
+tersebut ke repo ada pada pemilik repo, bukan pada skrip mana pun.
+
 **Jangan menyunting artefak secara manual.** `expense_forecaster.joblib`,
 `forecast_metadata.json`, dan CSV/PNG/JSON hasil program adalah keluaran program.
 `finmind_ml.forecasting.load_metadata` memeriksa ulang sidik jari kolom fitur,
@@ -137,14 +175,49 @@ versi praproses, dan batas histori, lalu menolak metadata yang disunting tangan.
 
 ### 5.1 Data dan pemisahan
 
-- Sumber: 1.816 transaksi, 5 mahasiswa, 1 Juli – 31 Desember 2024.
-- Dataset fitur: 920 baris (184 hari × 5 mahasiswa), 38 kolom.
-- Dataset latih model: 885 baris; 27 hari pertama dibuang sebagai *warmup*
-  jendela 28 hari, menyisakan 750 baris analisis.
-- Pemisahan berbasis waktu: **565 baris latih** (2024-07-28 s.d. 2024-11-17),
-  **35 baris purge** (2024-11-18 s.d. 2024-11-24), **150 baris uji**
-  (2024-11-25 s.d. 2024-12-24).
-- Purge 7 hari mencegah kebocoran target 7 hari ke data latih.
+Dua dataset mentah hidup berdampingan di `data/raw/`:
+
+| Keterangan | `expenses_idr_synthetic.csv` (utama) | `expenses.csv` (lama) |
+| --- | --- | --- |
+| Asal | `scripts/generate_finmind_idr_dataset.py` | Student Expense Tracker |
+| Skala nominal | IDR | INR |
+| Jumlah transaksi | 29.888 | 1.816 |
+| Jumlah mahasiswa | 30 (`SYNTH_001`–`SYNTH_030`) | 5 |
+| Periode | 2025-01-01 s.d. 2025-12-31 | 2024-07-01 s.d. 2024-12-31 |
+| Total nominal | 725.388.000 IDR | 66.685,98 INR |
+| Rentang nominal | 3.000 – 424.000 IDR | 10,0 – 175,7 INR |
+| Kategori | 7 resmi | 7 resmi |
+| Duplikat persis | 495 (dilaporkan, tidak dihapus) | — |
+| Validasi | `16/16 lulus` | `16/16 lulus` |
+
+Kedua dataset lolos gerbang `scripts/validate_idr_dataset.py`. Rantai forecasting
+yang menghasilkan artefak di `models/` kini dilatih pada dataset IDR
+`data/raw/expenses_idr_synthetic.csv`; seluruh angka pada §5.3 berasal dari dataset
+tersebut (dibangkitkan ulang pada TAHAP 4):
+
+- Sumber: 29.888 transaksi, 30 mahasiswa, 1 Januari – 31 Desember 2025.
+- Dataset harian agregasi: 10.950 baris; tabel fitur 10.950 baris × 39 kolom
+  (10.740 baris latih model setelah *warmup*).
+- *Warmup* dibuang: 27 hari pertama × 30 mahasiswa = **810 baris**, menyisakan
+  **9.930 baris analisis** (331 hari × 30 mahasiswa, 2025-01-28 s.d. 2025-12-24).
+- Pemisahan kronologis 70/15/15 dengan **purge 7 hari di setiap batas**
+  (batas dihitung dari jumlah tanggal unik, bukan nama bulan):
+
+  | Kelompok | Rentang tanggal acuan | Hari | Baris |
+  | --- | --- | ---: | ---: |
+  | Latih | 2025-01-28 s.d. 2025-09-01 | 217 | 6.510 |
+  | Purge 1 (dibuang) | 2025-09-02 s.d. 2025-09-08 | 7 | 210 |
+  | Validasi | 2025-09-09 s.d. 2025-10-28 | 50 | 1.500 |
+  | Purge 2 (dibuang) | 2025-10-29 s.d. 2025-11-04 | 7 | 210 |
+  | Uji | 2025-11-05 s.d. 2025-12-24 | 50 | 1.500 |
+
+- Ringkasan pembagian dibekukan ke `outputs/splits/idr_split_summary.json`
+  (batas tanggal, jumlah sampel, identitas dataset + hash, aturan purge,
+  `split_version`), sehingga pembagian dapat diperiksa tanpa menjalankan ulang
+  notebook.
+- Konfigurasi model dipilih pada **validasi**; data uji dipakai sekali untuk
+  laporan. Purge di kedua batas mencegah target 7 hari menembus kelompok
+  berikutnya; sel "3b" notebook memverifikasinya ulang (lihat D8).
 
 ### 5.2 Kontrak fitur
 
@@ -161,15 +234,17 @@ versi praproses, dan batas histori, lalu menolak metadata yang disunting tangan.
 
 | Butir | Nilai |
 | --- | --- |
-| Metrik seleksi | Test RMSE (ditetapkan sebelum pelatihan) |
-| Model terpilih | Linear Regression |
-| Test RMSE / MAE / WAPE | 166.34 / 136.62 / 29.09% |
-| Baseline terbaik | Baseline (Student Train Mean), RMSE 165.67 |
-| `ml_beats_baseline` | `false` |
-| Kriteria kelayakan lolos | 4 dari 5 |
-| Status | `LAYAK_PROTOTIPE_V1_NILAI_TAMBAH_ML_BELUM_TERBUKTI` |
-| Toleransi tampilan | 1,5 × MAE ≈ ±205 nominal (bukan interval kepercayaan) |
-| Baseline rata-rata global | 509.07 nominal (dipakai `--method baseline_global_mean`) |
+| Metrik seleksi | **Validation RMSE** (ditetapkan sebelum pelatihan) |
+| Metrik pelaporan | Test RMSE / MAE / WAPE, diukur sekali pada data uji |
+| Model terpilih | Random Forest Regressor |
+| Test RMSE / MAE / WAPE | 108462.29 / 84815.43 / 18.62% |
+| Baseline terbaik | Baseline (Student Train Mean), RMSE 132485.55 (WAPE 23.22%) |
+| `ml_beats_baseline` | `true` |
+| Kriteria kelayakan lolos | 5 dari 5 |
+| Status | `LAYAK_PROTOTIPE_V1` |
+| Toleransi tampilan | 1,5 × MAE ≈ ±127223 nominal (bukan interval kepercayaan) |
+| Baseline rata-rata global | 466075.27 nominal (dipakai `--method baseline_global_mean`) |
+| Artefak kandidat (Linear Regression) | Test RMSE 185757.41, MAE 162213.45, WAPE 35.61%; status `KANDIDAT_BELUM_DIPROMOSIKAN`; **tidak** dipakai API (D9, O4) |
 
 ### 5.4 Kode keluar CLI
 
@@ -238,19 +313,23 @@ pelatihan, penulisan data, atau ambang baru di lapisan ini. Bila bentuk berubah,
 | # | Tahap | Status | Bukti |
 | --- | --- | --- | --- |
 | T0 | Protokol seleksi ditetapkan sebelum pelatihan | selesai | Bagian 0 notebook 02 (metrik primer, aturan tie-break, kedudukan baseline) |
-| T1 | Pemisahan data berbasis waktu + purge 7 hari | selesai | 565 / 35 / 150 baris; `purge_df` tercetak di notebook |
+| T1 | Pemisahan kronologis 70/15/15 + purge 7 hari di setiap batas | selesai | 6.510 / 210 / 1.500 / 210 / 1.500 baris; `outputs/splits/idr_split_summary.json` |
 | T2 | Baseline pembanding (naif, global mean, student mean) | selesai | `forecast_model_comparison.csv` |
-| T3 | Verdict kelayakan objektif | selesai | 4 dari 5 kriteria; `ml_beats_baseline: false` |
+| T3 | Verdict kelayakan objektif | selesai | 5 dari 5 kriteria; `ml_beats_baseline: true` |
 | T4 | Validasi *walk-forward* / backtest bergulir | **belum** | sengaja ditunda, lihat §8 |
-| T5 | Produktivisasi modul `src/finmind_ml/` | selesai | `verify_pipeline_parity.py` 29/29, selisih `0.000e+00` |
+| T5 | Produktivisasi modul `src/finmind_ml/` | selesai | `verify_pipeline_parity.py` 15/15 (IDR), selisih `0.000e+00` |
 | T6 | CLI + metadata inferensi | selesai | `predict_forecast.py`, exit `0`–`3` teruji semua jalur |
 | T7 | Determinisme dan reproduksibilitas | selesai | `verify_determinism.py` 11/11 (cepat) dan 14/14 (`--full`) |
 | T8 | Serah terima dan dokumentasi | selesai | `README.md` + dokumen ini |
 | T9 | Bukti kesesuaian + commit | selesai | commit `21e7690` pada `main` (T7/T8) |
-| T10 | Keputusan formal D0–D4 | selesai | `docs/DECISIONS.md`; D2 menolak opsi cluster, D3 membatasi bentuk keluaran |
+| T10 | Keputusan formal D0–D8 | selesai | `docs/DECISIONS.md`; D2 menolak opsi cluster, D3 membatasi bentuk keluaran, D7 memilih baca CSV mentah, D8 menetapkan purge 7 hari |
 | T11 | Modul + CLI rekomendasi | selesai | `src/finmind_ml/recommendation.py`, `scripts/recommend.py`, exit `0`–`3` teruji |
 | T12 | Parity rekomendasi | selesai | `verify_recommendation_parity.py` 29/29, selisih `0.000e+00` |
 | T13 | API FastAPI + klien Flutter | **sebagian** — API selesai, Flutter belum | `api/main.py`, `api/schemas.py`, `api/test_api.py` 35/35; Flutter menunggu kontrak dibekukan (D5) |
+| T14 | Dataset IDR sintetis + dokumentasinya | selesai | `data/raw/expenses_idr_synthetic.csv` (29.888 baris), `scripts/generate_finmind_idr_dataset.py`, `data/raw/README_expenses_idr_synthetic.md` |
+| T15 | Gerbang validasi dataset IDR | selesai | `scripts/validate_idr_dataset.py` 16/16 lulus pada kedua dataset; laporan di `outputs/reports/` |
+| T16 | Notebook pelatihan membaca dataset IDR + verifikasi anti-kebocoran | selesai | Sel "3b" (5 pemeriksaan) di notebook 02; artefak `models/` dilatih ulang pada IDR (D7, D8) |
+| T17 | Pelatihan ulang artefak kandidat (Linear Regression, fit Training-only) | selesai | Sel §5 + §10b notebook 02: 6.510 baris × 35 fitur, 4 pemeriksaan cakupan fitting lulus; `models/expense_forecaster_candidate.joblib` + `forecast_metadata_candidate.json`; produksi tidak berubah (SHA-256 identik); D9, O4 |
 
 Nomor tahap di atas adalah penomoran kerja internal, bukan kutipan dokumen
 spesifikasi resmi. Isinya yang penting: T0–T3 (ilmiah) dan T5–T12
@@ -261,13 +340,16 @@ API belum.
 
 ## 7. Batasan yang diketahui
 
-1. **Nilai tambah ML belum terbukti.** RMSE 166.34 vs baseline 165.67. Selisih
-   +0.67 nominal tidak bermakna pada 150 baris uji. Jangan menuliskan klaim
-   sebaliknya di laporan, slide, atau abstrak.
-2. **Sampel sangat kecil.** 5 mahasiswa × 6 bulan. Satu mahasiswa setara 20%
-   data uji, sehingga metrik agregat mudah bergeser bila komposisi berubah.
+1. **Nilai tambah ML kini terbukti, tetapi hanya pada data sintetis.** RMSE
+   108462.29 vs baseline 132485.55 (WAPE 18.62% vs 23.22%). Selisih ini bermakna
+   secara nominal, **bukan** bukti kinerja pada pengguna nyata: polanya dipelajari
+   dari generator, bukan dari perilaku belanja sesungguhnya (D6).
+2. **Sampel masih terbatas.** 30 mahasiswa × 331 hari. Jumlah subjek sudah jauh
+   lebih baik daripada versi lama (5 mahasiswa), tetapi tetap jauh dari cukup untuk
+   mengklaim generalisasi ke populasi mahasiswa luas.
 3. **Toleransi bukan interval kepercayaan.** `lower_bound`/`upper_bound` adalah
-   `1,5 × MAE` data uji. Tidak ada asumsi distribusi di baliknya.
+   `1,5 × MAE` data uji (`±133932` nominal). Tidak ada asumsi distribusi di
+   baliknya.
 4. **Pengeluaran bersifat *lumpy*.** Lonjakan satu kali (mis. biaya medis) dapat
    membuat error satu periode jauh di atas MAE.
 5. **Belum ada fitur kontekstual.** Tanggal uang saku, jadwal ujian, dan hari
@@ -275,8 +357,9 @@ API belum.
 6. **Kalender di luar rentang latih dinolkan.** `OneHotEncoder(handle_unknown="ignore")`
    membuat efek bulan yang belum pernah dilihat saat latihan menjadi nol. CLI
    mencetak `[CATATAN]` bila ini terjadi; jangan dianggap galat.
-7. **Hanya satu jendela evaluasi.** Tanpa T4, performa hanya terukur pada
-   November–Desember 2024. Klaim generalisasi lintas periode belum didukung.
+7. **Hanya satu jendela evaluasi.** Tanpa T4, performa hanya terukur pada satu
+   periode uji di akhir rentang data (2025-11-05 s.d. 2025-12-24, 50 hari × 30
+   mahasiswa). Klaim generalisasi lintas periode belum didukung.
 8. **Determinisme bergantung pada bentuk input.** Perbedaan digit terakhir float
    (~`1e-11` nominal) muncul antara prediksi satu baris dan banyak baris karena
    jalur matriks BLAS. Tidak berpengaruh pada keluaran `0,01`.
@@ -289,10 +372,10 @@ API belum.
     tidak ada dasar normatif untuk menyatakan berapa yang *seharusnya*
     dikeluarkan. Modul ini karena itu tidak mengeluarkan saran tindakan.
 11. **Rekomendasi mewarisi seluruh batas forecasting.** Ia memakai prediksi yang
-    sama, jadi ikut terkena sampel kecil, pengeluaran *lumpy*, dan
-    `ml_beats_baseline: false`. Bila angka prediksi tidak layak dipromosikan,
-    angka turunannya juga tidak.
-12. **Klasifikasi `SEJALAN` bukan berarti "aman".** Toleransi `±205` nominal
+    sama, jadi ikut terkena sampel terbatas, pengeluaran *lumpy*, dan sifat sintetis
+    dataset. Bila angka prediksi tidak layak dipromosikan, angka turunannya juga
+    tidak.
+12. **Klasifikasi `SEJALAN` bukan berarti "aman".** Toleransi `±133932` nominal
     adalah `1,5 × MAE` data uji, sehingga `SEJALAN` hanya berarti selisihnya
     lebih kecil daripada galat model — bukan bahwa anggarannya cukup.
 
@@ -305,9 +388,9 @@ verdict bertahan di luar satu jendela waktu.
 
 **Alasan ditunda:**
 
-- Data hanya mencakup 6 bulan (184 hari per mahasiswa). Fold walk-forward yang
-  jujur hanya menghasilkan 2–3 jendela uji kecil, sehingga kesimpulannya sendiri
-  akan lemah secara statistik.
+- Data hanya mencakup ~11 bulan (331 hari per mahasiswa). Fold walk-forward yang
+  jujur tetap menghasilkan jendela uji kecil, sehingga kesimpulannya sendiri akan
+  lemah secara statistik.
 - Hasilnya bisa **melemahkan** verdict yang sekarang sudah jujur. Menjalankan T4
   tanpa kesiapan menerima kemungkinan itu adalah keputusan yang buruk, bukan
   pekerjaan teknis biasa.
@@ -367,30 +450,36 @@ Rincian: keputusan **D4** dan **D5** pada [`DECISIONS.md`](DECISIONS.md).
 
 ## 9. Urutan pekerjaan lanjut
 
-Sudah selesai: keputusan D0–D5 (`DECISIONS.md`), modul rekomendasi, CLI
-rekomendasi, skrip parity-nya, dan lapisan API (`api/`). Yang tersisa, berurutan:
+Sudah selesai: keputusan D0–D9 (`DECISIONS.md`), modul rekomendasi, CLI
+rekomendasi, skrip parity-nya, lapisan API (`api/`), dan pelatihan ulang artefak
+kandidat (§10b notebook 02). Yang tersisa, berurutan:
 
 1. **Putuskan O1** (§4): apakah `data/raw/expenses.csv` dan artefak hasil notebook
    tetap dilacak git. Bila data itu bersifat pribadi, keluarkan dengan
    `git rm --cached` — keputusan pemilik repo, bukan perubahan diam-diam. Butir
    ini masih terbuka dan menahan pekerjaan yang menyentuh data.
-2. **Commit lapisan API** (`api/`, `requirements.txt`, `scripts/recommend.py`,
+2. **Putuskan O4** (D9): apakah kandidat `Linear Regression` dipromosikan menjadi
+   `models/expense_forecaster.joblib`. Jawabannya **belum**, karena kandidat kalah
+   dari baseline Student Train Mean (test RMSE 185757.41 vs 132485.55). Perbaikan
+   fitur bagi model linier harus dicoba lebih dulu, atau penggantian arsitektur
+   utama diputuskan secara sadar. Bukti: `outputs/metrics/candidate_vs_production.json`.
+3. **Commit lapisan API** (`api/`, `requirements.txt`, `scripts/recommend.py`,
    `src/finmind_ml/recommendation.py`, dokumen), lalu kumpulkan bukti ke Notion:
    keluaran keempat skrip verifikasi (29/29, 29/29, 11/11, 35/35), transkrip
    `scripts/recommend.py`, dan isi `recommendation_example.json`.
-3. **Klien Flutter baca-saja** di atas kontrak yang sekarang dibekukan D5.
+4. **Klien Flutter baca-saja** di atas kontrak yang sekarang dibekukan D5.
    Emulator Android memakai `http://10.0.2.2:8000`; tampilkan "nominal", bukan
    "Rp" (D0); selalu tampilkan `model_status` dan `usage_warning`; tangani
    `status: "INSUFFICIENT_HISTORY"` sebagai keadaan normal, bukan galat.
-4. **Tambahkan data Jan–Jun 2025 lalu latih ulang.** Ini satu-satunya pekerjaan
+5. **Tambahkan data Jan–Jun 2025 lalu latih ulang.** Ini satu-satunya pekerjaan
    yang memperbaiki dua keterbatasan sekaligus: encoder kalender yang buta
    Desember–Januari dan jarak 44 hari antara data terakhir dan periode prediksi.
-5. **CI**: jalankan ketiga parity dan determinisme cepat pada setiap push. Repo
+6. **CI**: jalankan ketiga parity dan determinisme cepat pada setiap push. Repo
    belum punya `.github/`, sehingga kelima verifikasi masih manual.
-6. **T4** hanya bila data bertambah dan kriteria pada §8.1 sudah ditetapkan lebih
+7. **T4** hanya bila data bertambah dan kriteria pada §8.1 sudah ditetapkan lebih
    dulu.
 
-Langkah 3 tidak lagi menunggu kontrak bergerak, tetapi tetap menunggu langkah 1
+Langkah 4 tidak lagi menunggu kontrak bergerak, tetapi tetap menunggu langkah 1
 bila Flutter kelak diberi kemampuan menulis transaksi.
 
 ## 10. Aturan kerja yang harus dipegang
@@ -424,15 +513,21 @@ bila Flutter kelak diberi kemampuan menulis transaksi.
 | Berkas | Untuk apa |
 | --- | --- |
 | `src/finmind_ml/preprocessing.py` | membangun fitur dari transaksi mentah |
+| `scripts/validate_idr_dataset.py` | gerbang kualitas dataset sebelum praproses (16 pemeriksaan) |
+| `scripts/generate_finmind_idr_dataset.py` | generator dataset IDR sintetis (deterministik) |
+| `data/raw/README_expenses_idr_synthetic.md` | cara dataset IDR dibentuk + asumsi nominalnya |
+| `outputs/validation/idr_dataset_validation.json` | angka validasi dataset terkini, siap dibaca program |
 | `src/finmind_ml/forecasting.py` | memuat artefak dan menghasilkan prediksi |
 | `src/finmind_ml/recommendation.py` | menyusun rekomendasi dari prediksi (laju 28 hari, deviasi, level) |
 | `scripts/predict_forecast.py` | jalur terminal prediksi |
 | `scripts/recommend.py` | jalur terminal rekomendasi, keluaran JSON |
 | `scripts/verify_pipeline_parity.py` | bukti fitur modul = fitur training |
+| `scripts/verify_dataset_feature_contract.py` | bukti dataset IDR menghasilkan 35 fitur yang sama dengan dataset lama |
 | `scripts/verify_recommendation_parity.py` | bukti rekomendasi = prediksi, tanpa angka baru |
 | `scripts/verify_determinism.py` | bukti hasil dapat direproduksi |
-| `docs/DECISIONS.md` | keputusan D0–D4 beserta alasan dan konsekuensinya |
+| `docs/DECISIONS.md` | keputusan D0–D6 beserta alasan dan konsekuensinya |
 | `build_forecasting_notebook.py` | sumber kebenaran notebook 02 |
 | `outputs/reports/forecast_evaluation_report.md` | narasi hasil, keterbatasan, panduan integrasi |
+| `outputs/reports/dataset_idr_validation_report.md` | laporan validasi dataset IDR terakhir (dibuat ulang, jangan disunting) |
 | `outputs/metrics/recommendation_example.json` | contoh keluaran rekomendasi, calon kontrak API |
 

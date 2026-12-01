@@ -1,0 +1,165 @@
+{
+  "schema_version": "1.0",
+  "artifact_role": "candidate",
+  "promotion_status": "BELUM_DIPROMOSIKAN",
+  "artifact": {
+    "file": "expense_forecaster_candidate.joblib",
+    "path": "models/expense_forecaster_candidate.joblib",
+    "size_bytes": 8495,
+    "trained_date": "2026-11-30 01:12:37",
+    "dataset_hash": "50ec8d38e81e113ace2c3cdb3cc3fe90709fdaff2ae979a2df9105583aeedaa9"
+  },
+  "model": {
+    "name": "Linear Regression",
+    "target_column": "target_expense_next_7d",
+    "horizon_days": 7,
+    "task": "regresi_total_pengeluaran_7_hari",
+    "is_main_architecture": true
+  },
+  "feature_contract": {
+    "feature_columns": [
+      "food",
+      "transport",
+      "clothing",
+      "utilities",
+      "entertainment",
+      "medical",
+      "stationery",
+      "total_expense",
+      "is_weekend",
+      "day_of_month",
+      "expense_lag_1",
+      "expense_lag_7",
+      "expense_lag_14",
+      "expense_sum_7d",
+      "expense_sum_14d",
+      "expense_sum_28d",
+      "expense_mean_7d",
+      "expense_mean_14d",
+      "expense_mean_28d",
+      "food_sum_7d",
+      "food_sum_28d",
+      "transport_sum_7d",
+      "transport_sum_28d",
+      "clothing_sum_7d",
+      "clothing_sum_28d",
+      "utilities_sum_7d",
+      "utilities_sum_28d",
+      "entertainment_sum_7d",
+      "entertainment_sum_28d",
+      "medical_sum_7d",
+      "medical_sum_28d",
+      "stationery_sum_7d",
+      "stationery_sum_28d",
+      "month",
+      "day_of_week"
+    ],
+    "n_features": 35,
+    "numeric_columns": [
+      "food",
+      "transport",
+      "clothing",
+      "utilities",
+      "entertainment",
+      "medical",
+      "stationery",
+      "total_expense",
+      "is_weekend",
+      "day_of_month",
+      "expense_lag_1",
+      "expense_lag_7",
+      "expense_lag_14",
+      "expense_sum_7d",
+      "expense_sum_14d",
+      "expense_sum_28d",
+      "expense_mean_7d",
+      "expense_mean_14d",
+      "expense_mean_28d",
+      "food_sum_7d",
+      "food_sum_28d",
+      "transport_sum_7d",
+      "transport_sum_28d",
+      "clothing_sum_7d",
+      "clothing_sum_28d",
+      "utilities_sum_7d",
+      "utilities_sum_28d",
+      "entertainment_sum_7d",
+      "entertainment_sum_28d",
+      "medical_sum_7d",
+      "medical_sum_28d",
+      "stationery_sum_7d",
+      "stationery_sum_28d"
+    ],
+    "categorical_columns": [
+      "month",
+      "day_of_week"
+    ],
+    "feature_columns_sha256": "0c33fb9ce119eb7ab6b3686198f6b03c9832c05eb3dbb11127b8adaa717c4d3e"
+  },
+  "preprocessing": {
+    "module": "src/finmind_ml/preprocessing.py",
+    "version": "1.0.0",
+    "horizon_days": 7,
+    "warmup_days": 27,
+    "min_history_days": 28,
+    "fit_scope": "hanya Training set (imputer, scaler, OneHotEncoder)"
+  },
+  "training": {
+    "dataset_path": "data/raw/expenses_idr_synthetic.csv",
+    "dataset_hash": "50ec8d38e81e113ace2c3cdb3cc3fe90709fdaff2ae979a2df9105583aeedaa9",
+    "n_fit_rows": 6510,
+    "n_train": 6510,
+    "n_val": 1500,
+    "n_test": 1500,
+    "split_date": "2025-09-09",
+    "val_start": "2025-09-09",
+    "test_start": "2025-11-05",
+    "purge_days": 7,
+    "split_summary": {
+      "path": "outputs/splits/idr_split_summary.json",
+      "version": "1.0",
+      "train_end": "2025-09-01",
+      "val_end": "2025-10-28",
+      "test_end": "2025-12-24",
+      "purge_rows": 420
+    }
+  },
+  "selection": {
+    "metric": "val_rmse",
+    "tie_tolerance_pct": 1.0,
+    "tie_break_applied": false,
+    "val_rmse_best_model": "Random Forest Regressor",
+    "val_rmse_best_value": 113795.36,
+    "candidate_is_val_best": false,
+    "baseline_reference": {
+      "model_name": "Baseline (Student Train Mean)",
+      "test_rmse": 132485.55,
+      "test_wape_pct": 23.22
+    },
+    "ml_beats_baseline": false,
+    "status": "KANDIDAT_BELUM_DIPROMOSIKAN"
+  },
+  "evaluation": {
+    "val_metrics": {
+      "mae": 155924.38,
+      "rmse": 181446.26,
+      "wape_pct": 34.59
+    },
+    "test_metrics": {
+      "mae": 162213.45,
+      "rmse": 185757.41,
+      "wape_pct": 35.61
+    }
+  },
+  "prediction": {
+    "default_method": "ml",
+    "methods": [
+      "ml",
+      "baseline_global_mean"
+    ],
+    "baseline_global_train_mean": 466075.27,
+    "tolerance_rule": "1.5 x test MAE (toleransi operasional, bukan kuantil residual)",
+    "tolerance_nominal": 243320.18,
+    "usage_warning": "Artefak kandidat; belum dipakai API. Sajikan dengan toleransi +/-243320 nominal (1.5 x MAE) bila dipromosikan."
+  }
+}

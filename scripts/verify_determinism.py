@@ -49,6 +49,24 @@ from finmind_ml import forecasting, preprocessing, recommendation
 
 RAW_PATH = PROJECT_ROOT / "data" / "raw" / "expenses.csv"
 TRAINING_PATH = PROJECT_ROOT / "data" / "processed" / "forecast_training.csv"
+
+# Sumber data mengikuti dataset yang dipakai notebook (FINMIND_DATASET), karena
+# artefak model menyimpan hash dataset yang benar-benar dipakai untuk melatih.
+# Notebook versi IDR menyimpan hash CSV MENTAH, sedangkan versi lama menyimpan
+# hash forecast_training.csv; keduanya harus dibandingkan dengan berkas yang tepat.
+_DATASET_CHOICES = {
+    "idr": PROJECT_ROOT / "data" / "raw" / "expenses_idr_synthetic.csv",
+    "legacy": PROJECT_ROOT / "data" / "raw" / "expenses.csv",
+}
+DATASET_NAME = os.environ.get("FINMIND_DATASET", "legacy").strip().lower()
+if DATASET_NAME not in _DATASET_CHOICES:
+    raise SystemExit(
+        f"FINMIND_DATASET tidak dikenal: {DATASET_NAME!r}. "
+        f"Pilihan: {', '.join(_DATASET_CHOICES)}."
+    )
+RAW_PATH = _DATASET_CHOICES[DATASET_NAME]
+# Berkas yang hash-nya dicatat artefak sebagai "dataset_hash".
+DATASET_HASH_PATH = RAW_PATH if DATASET_NAME == "idr" else TRAINING_PATH
 MODEL_PATH = PROJECT_ROOT / "models" / "expense_forecaster.joblib"
 METADATA_PATH = PROJECT_ROOT / "models" / "forecast_metadata.json"
 CLI_PATH = PROJECT_ROOT / "scripts" / "predict_forecast.py"
@@ -251,7 +269,7 @@ def _inference_checks(artifact: dict, metadata: dict, transactions) -> list[tupl
         )
     )
 
-    dataset_hash = _sha256(TRAINING_PATH)
+    dataset_hash = _sha256(DATASET_HASH_PATH)
     checks.append(
         (
             "Hash dataset latih pada metadata sesuai berkas",

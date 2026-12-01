@@ -32,6 +32,9 @@ menyebut mata uang tertentu.
 - Bila kelak sumber terverifikasi sebagai Rupiah, seluruh dokumen perlu
   peninjauan ulang; karena itu kata "nominal" dipakai konsisten sejak sekarang.
 - Dataset mentah tetap tidak di-commit (bersifat pribadi).
+- **Dicatat kemudian (lihat D6).** Aturan ini tetap berlaku setelah dataset IDR
+  sintetis ditambahkan. Label "IDR" pada nama berkas menandai satuan yang
+  di*asumsikan* generator, bukan hasil verifikasi; ia tidak membatalkan D0.
 
 ---
 
@@ -194,6 +197,223 @@ menambah atau mengubah satu angka, perbandingan dengan golden file gagal.
 
 ---
 
+## D6 — Dataset IDR sintetis sebagai dataset latih
+
+**Konteks.** D0 memutuskan seluruh angka diperlakukan sebagai *nominal* karena
+sumber dan satuan dataset lama belum terverifikasi. Dataset lama juga hanya
+1.816 transaksi / 5 mahasiswa / 6 bulan — terlalu kecil untuk menopang klaim apa
+pun, dan mata uangnya (INR) tidak sesuai konteks pengguna Indonesia. TAHAP 1–3
+menambahkan dataset baru `data/raw/expenses_idr_synthetic.csv` beserta generator
+deterministik dan gerbang validasinya.
+
+**Keputusan.** Dataset IDR sintetis dipakai sebagai **dataset latih untuk
+pengembangan berikutnya**, sementara dataset lama tetap dipertahankan sebagai
+pembanding. Artefak di `models/` **tidak** dilatih ulang pada tahap ini; seluruh
+angka pada `HANDOVER.md` §5.3 masih berasal dari dataset lama.
+
+Batasnya ditegaskan:
+
+1. **Nominal, bukan Rupiah yang terverifikasi.** D0 tetap berlaku. Kata "IDR"
+   pada nama berkas menandai satuan yang *diasumsikan generator*, bukan hasil
+   verifikasi sumber nyata.
+2. **Sintetis, bukan deskripsi perilaku mahasiswa Indonesia.** Distribusi
+   kategori dan nominal adalah asumsi `scripts/generate_finmind_idr_dataset.py`.
+   Lolos validasi hanya membuktikan **konsistensi teknis**, bukan
+   representativitas.
+3. **Kontrak fitur tidak berubah.** Dataset baru menghasilkan `FEATURE_COLUMNS`
+   yang sama — 35 kolom, nama dan urutan identik — sehingga
+   `PREPROCESSING_VERSION` tetap `1.0.0` dan skema artefak tetap sah.
+
+**Konsekuensi.**
+
+- `src/finmind_ml/preprocessing.py` **tidak diubah**. Format CSV baru sudah
+  sesuai `RAW_COLUMNS`, `amount_cents` tetap dipakai sebagai representasi sen
+  (bukan konversi mata uang), dan ketujuh kategori sudah dikenali — jadi tidak
+  ada alasan untuk menyentuh kontrak yang sudah terbukti.
+- Bukti kompatibilitas ditegakkan skrip baru
+  `scripts/verify_dataset_feature_contract.py` (28 pemeriksaan), bukan oleh
+  keyakinan. Skrip itu membandingkan kedua dataset dan mencocokkan 35 fitur
+  dengan `feature_columns` pada artefak model.
+- Melatih ulang model pada dataset IDR adalah pekerjaan terpisah: ia menuntut
+  pemisahan berbasis waktu baru, evaluasi baseline baru, dan verdict kelayakan
+  baru. Pekerjaan itu **sudah dilakukan pada TAHAP 4** (lihat D7); sampai
+  TAHAP 3 selesai, status `LAYAK_PROTOTIPE_V1_NILAI_TAMBAH_ML_BELUM_TERBUKTI`
+  masih menggambarkan model yang dilatih pada dataset lama.
+- Karena dataset IDR sintetis bukan data pribadi, ia boleh di-commit. Itu tidak
+  mengubah O1 yang menyangkut dataset lama.
+
+---
+
+## D7 — Notebook training membaca CSV mentah, bukan CSV perantara beku
+
+**Konteks.** Notebook `02_train_evaluate_forecaster.ipynb` semula membaca
+`data/processed/forecast_training.csv`, yaitu berkas hasil olahan yang dibekukan
+dari dataset lama. Konsekuensinya, mengganti dataset menuntut membekukan ulang
+berkas perantara lebih dulu, dan bila lupa, notebook tetap melatih data lama
+tanpa gejala apa pun. Berkas itu juga masih berisi 885 baris milik 5 mahasiswa
+India (`Aarav`, `Priya`, …), sementara dataset IDR memiliki 30 mahasiswa.
+
+**Keputusan.** Notebook memanggil rantai praproses modul langsung dari CSV
+mentah:
+
+```text
+load_transactions() → aggregate_daily() → build_feature_table()
+                    → build_forecast_training()
+```
+
+Dataset dipilih lewat `FINMIND_DATASET` (`idr` bawaan, `legacy` untuk perilaku
+lama). Notebook **tidak** menyusun 35 fitur sendiri.
+
+**Alasan.**
+
+1. **Satu sumber kebenaran.** Tidak ada CSV perantara yang bisa tertinggal dari
+   dataset mentahnya.
+2. **Aturan fitur tidak terduplikasi.** Menyusun fitur di notebook berarti
+   aturan yang sama hidup di dua tempat dan bisa berbeda diam-diam.
+3. **Dataset lama tetap dapat direproduksi** tanpa menyunting notebook.
+
+**Konsekuensi.**
+
+- Angka tetap yang hanya benar untuk dataset lama diganti aturan berbasis data:
+  - Warmup: `preprocessing.MIN_HISTORY_DAYS - 1`, bukan `27` yang ditulis tetap.
+  - Split: 70% tanggal terawal, bukan tanggal tetap `2024-11-18`.
+  - Assert jumlah baris: `n_hari × n_mahasiswa`, bukan `== 750` / `== 150`.
+  - Palet warna mahasiswa dibangkitkan dari data, bukan daftar 5 nama. Daftar
+    tetap itu menimbulkan `KeyError` begitu jumlah mahasiswa berubah.
+- Notebook **menyimpan output eksekusi** (`Run All`). Tanpa output tersimpan,
+  `verify_pipeline_parity.py` tidak punya nilai "golden" untuk dibandingkan, dan
+  output lama dari dataset sebelumnya tetap terbaca.
+- `scripts/verify_pipeline_parity.py` dan `scripts/verify_determinism.py`
+  mengikuti `FINMIND_DATASET`, karena keduanya membandingkan modul, notebook,
+  dan artefak yang harus merujuk dataset yang sama. Bawaan keduanya tetap
+  `legacy` agar perilaku lama tidak berubah tanpa diminta.
+
+---
+
+## D8 — Split kronologis 70/15/15, purge 7 hari di setiap batas, dan target 7 hari
+
+**Konteks.** Target `target_expense_next_7d` pada baris bertanggal `t` adalah
+jumlah pengeluaran `t+1 … t+7`. Bila baris terakhir suatu kelompok diikuti
+langsung oleh kelompok berikutnya, sebagian targetnya berasal dari periode
+berikutnya. Skor lalu terlihat lebih baik daripada kenyataan. Masalah yang sama
+muncul dua kali begitu ada tiga kelompok data (latih, validasi, uji).
+
+**Keputusan.**
+
+1. **Tiga kelompok kronologis 70% / 15% / 15%.** Proporsi dihitung dari jumlah
+   tanggal unik setelah warmup, bukan dari nama bulan. `shuffle=True` tidak
+   dipakai karena mencampur masa depan ke data latih.
+2. **Purge 7 hari di setiap batas** (2 zona), dengan aturan
+   `tanggal_terakhir + 7 hari < tanggal_pertama kelompok berikutnya`. Aturan itu
+   diperiksa `assert`, bukan diyakini.
+3. **Seleksi model memakai validasi.** Konfigurasi dipilih lewat validation RMSE;
+   data uji diukur sekali untuk laporan, sehingga angkanya tidak ikut menentukan
+   model yang dipilih.
+4. **Ringkasan dibekukan** ke `outputs/splits/idr_split_summary.json` (batas
+   tanggal, jumlah sampel, identitas dataset + hash, aturan purge,
+   `split_version`) agar pembagian dapat diperiksa tanpa menjalankan notebook.
+
+**Hasil pada dataset IDR** (9.930 baris analisis, 331 hari × 30 mahasiswa):
+
+| Kelompok | Rentang tanggal acuan | Hari | Baris |
+| --- | --- | ---: | ---: |
+| Latih | 2025-01-28 s.d. 2025-09-01 | 217 | 6.510 |
+| Purge 1 (dibuang) | 2025-09-02 s.d. 2025-09-08 | 7 | 210 |
+| Validasi | 2025-09-09 s.d. 2025-10-28 | 50 | 1.500 |
+| Purge 2 (dibuang) | 2025-10-29 s.d. 2025-11-04 | 7 | 210 |
+| Uji | 2025-11-05 s.d. 2025-12-24 | 50 | 1.500 |
+
+**Bukti.** Empat pemeriksaan dijalankan pada dataset IDR:
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| Target = hitung manual `t+1…t+7` (200 sampel) | 0 selisih |
+| `expense_sum_7d` hanya memuat `t-6…t` (50 baris) | 0 pelanggaran |
+| Target identik antar-mahasiswa pada tanggal sama | 0,0% tanggal |
+| Rasio target / `expense_sum_7d` | 0,997 (mendekati 1) |
+
+**Konsekuensi.**
+
+- Baris yang targetnya tidak dapat dibentuk (7 hari terakhir tiap mahasiswa)
+  bernilai kosong dan dibuang `build_forecast_training`. Ini perilaku lama, sama
+  pada kedua dataset.
+- Nilai fitur kosong pada masa pemanasan tidak diimputasi; notebook membuang
+  baris pemanasan **berdasarkan tanggal**, bukan `dropna()` buta.
+- Fitur kelompok validasi dan uji dibentuk dari riwayat s.d. tanggal acuan, tidak
+  dipotong pada awal kelompoknya. Baris pertama validasi dibuktikan masih memakai
+  `expense_sum_7d` dari hari-hari sebelumnya.
+
+---
+
+## D9 — Artefak kandidat: Linear Regression dilatih tanpa menimpa produksi
+
+**Konteks.** Sebelum TAHAP 6, notebook menyimpan hasil pelatihan langsung ke
+`models/expense_forecaster.joblib`, yaitu berkas yang dibaca API. Dua akibat
+merugikan: (a) setiap eksperimen pelatihan mengubah perilaku layanan tanpa tahap
+pemeriksaan; (b) artefak sebelumnya tertimpa sehingga tidak ada pembanding dan
+tidak ada jalan kembali. Selain itu, seleksi berbasis `val_rmse` pada dataset IDR
+memilih **Random Forest Regressor** (val RMSE 113.795,36), sementara desain
+FinMind-ML menetapkan **Linear Regression** sebagai arsitektur model utama.
+
+**Keputusan.** Dua hal dipisahkan dan dicatat:
+
+1. **Pelatihan ulang mengikuti enam aturan baku.** Hanya Training yang dipakai
+   `.fit()`; imputer, scaler, dan OneHotEncoder belajar dari Training saja karena
+   berada di dalam satu `Pipeline`; Validation dipakai memilih konfigurasi; Testing
+   diukur sekali. Keempatnya diperiksa `assert` dan tabel bukti di sel §5, bukan
+   diyakini dari bentuk kode.
+2. **Artefak kandidat disimpan terpisah, produksi tidak disentuh.**
+
+| Berkas | Peran | Model | Status |
+| --- | --- | --- | --- |
+| `models/expense_forecaster.joblib` | **Produksi** (dibaca API) | Random Forest Regressor | `LAYAK_PROTOTIPE_V1` |
+| `models/expense_forecaster_candidate.joblib` | **Kandidat** (arsitektur utama) | Linear Regression | `KANDIDAT_BELUM_DIPROMOSIKAN` |
+| `models/forecast_metadata_candidate.json` | Metadata kandidat | Linear Regression | `BELUM_DIPROMOSIKAN` |
+| `outputs/metrics/candidate_vs_production.json` | Perbandingan angka | keduanya | — |
+
+Alasan memilih **Linear Regression** sebagai isi kandidat, bukan Random Forest:
+
+1. **Arsitektur ditetapkan desain, bukan dicari lewat skor.** Mengganti algoritma
+   utama hanya karena satu kali pemilihan angka adalah keputusan yang menuntut
+   pembahasan tersendiri, bukan efek samping pelatihan.
+2. **Kandidat adalah jalur pembanding yang jujur.** Ia memakai target dan fitur
+   yang sama (35 fitur, target 7 hari) sehingga selisih performa dapat diatribusikan
+   ke algoritma, bukan ke perbedaan data.
+3. **Promosi tetap mungkin**, asalkan menjadi keputusan tercatat dengan bukti dari
+   `candidate_vs_production.json`, bukan hasil menimpa berkas secara diam-diam.
+
+**Hasil pada dataset IDR** (Training 6.510 baris × 35 fitur):
+
+| Metrik | Linear Regression (kandidat) | Random Forest (produksi) | Baseline Student Mean |
+| --- | ---: | ---: | ---: |
+| Validation RMSE | 181.446,26 | **113.795,36** | 130.037,55 |
+| Test RMSE | 185.757,41 | **108.462,29** | 132.485,55 |
+| Test MAE | 162.213,45 | **84.815,43** | 105.789,02 |
+| Test WAPE | 35,61% | **18,62%** | 23,22% |
+
+**Bukti.** Kelima pemeriksaan dijalankan notebook dan lulus:
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| Tanggal latih ∩ validasi = ∅, latih ∩ uji = ∅, validasi ∩ uji = ∅ | 0 irisan |
+| `StandardScaler.mean_` = statistik Training, ≠ statistik Training+Validasi (selisih 7.547,46), ≠ statistik Validasi saja (selisih 40.303,43) | sesuai |
+| `OneHotEncoder.categories_` = kategori Training (bulan 9, hari 7) | sesuai |
+| Muat ulang kandidat: selisih prediksi terhadap model di memori | 0,00e+00 |
+| SHA-256 `expense_forecaster.joblib` sebelum vs sesudah penulisan kandidat | identik (`8f0d6a25…`) |
+
+**Konsekuensi.**
+
+- Kandidat Linear Regression **tidak** mengungguli baseline Student Train Mean pada
+  data uji (RMSE 185.757,41 vs 132.485,55), sehingga nilainya **tidak dipromosikan**
+  dan `ml_beats_baseline` bernilai `false`. Ini bukan kegagalan proses: seluruh enam
+  langkah dijalankan dan hasilnya dilaporkan apa adanya.
+- API tetap memakai Random Forest. Perilaku layanan tidak berubah pada TAHAP 6.
+- Menjalankan ulang notebook menulis ulang kandidat (berkas deterministik kecuali
+  `trained_date`); artefak produksi tetap tidak tersentuh.
+- Pertanyaan promosi dicatat sebagai **O4** di bawah, bukan diselesaikan diam-diam.
+
+---
+
 ## Keputusan terbuka
 
 | Kode | Pertanyaan | Status |
@@ -201,4 +421,5 @@ menambah atau mengubah satu angka, perbandingan dengan golden file gagal.
 | O1 | Apakah `data/raw/expenses.csv`, `data/processed/*.csv`, `forecast_model_comparison.csv`, dan `forecast_vs_actual.png` tetap dilacak git? | **terbuka** — pertentangan dokumen sudah dibereskan: `HANDOVER.md` §4 dan `README.md` kini menuliskan keadaan sebenarnya (`git ls-files` menunjukkan semuanya terlacak). Yang tersisa adalah keputusan pemilik repo: biarkan terlacak, atau keluarkan dengan `git rm --cached` — terutama bila dataset mentah bersifat pribadi |
 | O2 | Apakah alokasi per kategori (opsi C pada D3) dibuka kembali? | **terbuka** — memerlukan dasar proporsi historis per mahasiswa dan cara pengujiannya |
 | O3 | Apakah T4 dijalankan setelah data bertambah? | **terbuka** — bergantung pada ketersediaan data lebih panjang dari 6 bulan |
+| O4 | Apakah `expense_forecaster_candidate.joblib` (Linear Regression) dipromosikan menjadi artefak produksi? | **terbuka** — kandidat kalah dari baseline Student Train Mean (test RMSE 185.757,41 vs 132.485,55) dan dari artefak produksi Random Forest (108.462,29). Promosi menuntut salah satu: (a) perbaikan fitur/rekayasa fitur untuk model linier, atau (b) keputusan sadar bahwa arsitektur utama diganti. Bukti angka: `outputs/metrics/candidate_vs_production.json` |
 

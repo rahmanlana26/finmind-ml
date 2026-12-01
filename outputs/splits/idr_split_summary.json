@@ -1,0 +1,101 @@
+{
+  "split_version": "1.0",
+  "dataset": {
+    "nama": "idr",
+    "path": "data/raw/expenses_idr_synthetic.csv",
+    "sha256": "50ec8d38e81e113ace2c3cdb3cc3fe90709fdaff2ae979a2df9105583aeedaa9",
+    "jumlah_transaksi": 29888,
+    "jumlah_mahasiswa": 30,
+    "tanggal_mentah_mulai": "2025-01-01",
+    "tanggal_mentah_selesai": "2025-12-31"
+  },
+  "periode_analisis": {
+    "mulai": "2025-01-28",
+    "selesai": "2025-12-24",
+    "jumlah_hari": 331,
+    "jumlah_baris": 9930,
+    "warmup_days": 27,
+    "warmup_baris_dibuang": 810
+  },
+  "proporsi_target": {
+    "train": 0.7,
+    "validation": 0.15,
+    "test": 0.15
+  },
+  "aturan": {
+    "metode": "time-based chronological split (tanpa shuffle)",
+    "kolom_urut": "date (as_of)",
+    "purge_days": 7,
+    "target_horizon_days": 7,
+    "jumlah_zona_purge": 2,
+    "aturan_purge": "tanggal_terakhir + 7 hari < tanggal_pertama kelompok berikutnya",
+    "riwayat_masa_lalu": "fitur dihitung dari transaksi s.d. as_of; transaksi masa depan tidak dipakai"
+  },
+  "splits": {
+    "train": {
+      "kelompok": "Data Latih (Train)",
+      "peran": "melatih model",
+      "tanggal_mulai": "2025-01-28",
+      "tanggal_selesai": "2025-09-01",
+      "jumlah_hari": 217,
+      "jumlah_baris": 6510,
+      "proporsi_pct": 65.56
+    },
+    "purge_1": {
+      "kelompok": "Purge 1 (dibuang)",
+      "peran": "dibuang",
+      "tanggal_mulai": "2025-09-02",
+      "tanggal_selesai": "2025-09-08",
+      "jumlah_hari": 7,
+      "jumlah_baris": 210,
+      "proporsi_pct": 2.11
+    },
+    "validation": {
+      "kelompok": "Data Validasi (Validation)",
+      "peran": "memilih konfigurasi model",
+      "tanggal_mulai": "2025-09-09",
+      "tanggal_selesai": "2025-10-28",
+      "jumlah_hari": 50,
+      "jumlah_baris": 1500,
+      "proporsi_pct": 15.11
+    },
+    "purge_2": {
+      "kelompok": "Purge 2 (dibuang)",
+      "peran": "dibuang",
+      "tanggal_mulai": "2025-10-29",
+      "tanggal_selesai": "2025-11-04",
+      "jumlah_hari": 7,
+      "jumlah_baris": 210,
+      "proporsi_pct": 2.11
+    },
+    "test": {
+      "kelompok": "Data Uji (Test)",
+      "peran": "evaluasi akhir",
+      "tanggal_mulai": "2025-11-05",
+      "tanggal_selesai": "2025-12-24",
+      "jumlah_hari": 50,
+      "jumlah_baris": 1500,
+      "proporsi_pct": 15.11
+    }
+  },
+  "batas": {
+    "train_end": "2025-09-01",
+    "val_start": "2025-09-09",
+    "val_end": "2025-10-28",
+    "test_start": "2025-11-05",
+    "test_end": "2025-12-24",
+    "split_date": "2025-09-09"
+  },
+  "kontrak": {
+    "jumlah_fitur": 35,
+    "jumlah_numerik": 33,
+    "jumlah_kategorikal": 2,
+    "kolom_target": "target_expense_next_7d"
+  },
+  "reproduksi": {
+    "random_state": 42,
+    "dataset_env": "FINMIND_DATASET=idr",
+    "notebook": "notebooks/04_forecasting/02_train_evaluate_forecaster.ipynb",
+    "dibuat_pada": "2026-11-30 01:12:37"
+  }
+}

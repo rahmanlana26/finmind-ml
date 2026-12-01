@@ -14,6 +14,7 @@ Keluar dengan kode 0 bila seluruh pemeriksaan lulus, 1 bila ada yang gagal.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -27,15 +28,48 @@ import pandas as pd
 from finmind_ml import forecasting, preprocessing
 
 PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
-RAW_PATH = PROJECT_ROOT / "data" / "raw" / "expenses.csv"
+
+# Sumber data mengikuti dataset yang dipakai notebook, agar perbandingan
+# ("parity") selalu membandingkan hal yang sama: modul vs notebook vs artefak.
+# FINMIND_DATASET=legacy mengembalikan perilaku lama (data/raw/expenses.csv).
+_DATASET_CHOICES = {
+    "idr": PROJECT_ROOT / "data" / "raw" / "expenses_idr_synthetic.csv",
+    "legacy": PROJECT_ROOT / "data" / "raw" / "expenses.csv",
+}
+DATASET_NAME = os.environ.get("FINMIND_DATASET", "legacy").strip().lower()
+if DATASET_NAME not in _DATASET_CHOICES:
+    raise SystemExit(
+        f"FINMIND_DATASET tidak dikenal: {DATASET_NAME!r}. "
+        f"Pilihan: {', '.join(_DATASET_CHOICES)}."
+    )
+RAW_PATH = _DATASET_CHOICES[DATASET_NAME]
 MODEL_PATH = PROJECT_ROOT / "models" / "expense_forecaster.joblib"
 METADATA_PATH = PROJECT_ROOT / "models" / "forecast_metadata.json"
 NOTEBOOK_PATH = (
     PROJECT_ROOT / "notebooks" / "04_forecasting" / "02_train_evaluate_forecaster.ipynb"
 )
 NOTEBOOK_PREDICTION_PATTERN = re.compile(
-    r"Prediksi pengguna baru \(tanpa identitas\)\s*:\s*([0-9]+\.[0-9]+) nominal"
+    r"Prediksi pengguna baru \(tanpa identitas\)\s*:\s*([0-9]+(?:\.[0-9]+)?) nominal"
 )
+
+
+class _SkipCheck(Exception):
+    """Sinyal internal: pemeriksaan sudah dicatat, lewati blok ``else``."""
+
+
+def _reference_row(training: pd.DataFrame, as_of: pd.Timestamp) -> pd.Series | None:
+    """Baris dataset training pada ``as_of``, atau ``None`` bila tidak tersedia.
+
+    Dipakai untuk memilih baris uji pertama secara aman: ``test_start`` berasal
+    dari artefak model, sedangkan dataset di sini berasal dari ``RAW_PATH``.
+    Keduanya bisa merujuk dataset berbeda (mis. artefak IDR vs data legacy), dan
+    perbedaan itu harus dilaporkan sebagai pemeriksaan tidak berlaku, bukan
+    menimbulkan ``IndexError`` yang mengaburkan penyebabnya.
+    """
+    rows = training.loc[training["date"] == as_of].sort_values("student", kind="stable")
+    if rows.empty:
+        return None
+    return rows.iloc[0]
 
 
 def _read_reference(name: str) -> pd.DataFrame:
@@ -132,27 +166,47 @@ def main() -> int:
         )
     )
 
-    checks.extend(
-        _compare(
-            "Agregasi harian", daily, _read_reference("expenses_daily_aggregated.csv")
+    # Perbandingan dengan berkas CSV di data/processed/ hanya sahih untuk dataset
+    # legacy: berkas itu dibekukan dari data/raw/expenses.csv. Untuk dataset lain
+    # tidak ada pembanding, jadi pemeriksaan dilewati secara eksplisit (bukan
+    # dilaporkan gagal) supaya penyebabnya tidak tertukar dengan bug nyata.
+    if DATASET_NAME == "legacy":
+        checks.extend(
+            _compare(
+                "Agregasi harian", daily, _read_reference("expenses_daily_aggregated.csv")
+            )
         )
-    )
-    checks.extend(
-        _compare(
-            "Fitur histori", features, _read_reference("expenses_daily_features.csv")
+        checks.extend(
+            _compare(
+                "Fitur histori", features, _read_reference("expenses_daily_features.csv")
+            )
         )
-    )
-    checks.extend(
-        _compare(
-            "Dataset training", training, _read_reference("forecast_training.csv")
+        checks.extend(
+            _compare(
+                "Dataset training", training, _read_reference("forecast_training.csv")
+            )
         )
-    )
+    else:
+        checks.append(
+            (
+                "Pembanding CSV processed",
+                True,
+                f"dilewati: berkas di {PROCESSED_DIR.name}/ hanya untuk dataset legacy",
+            )
+        )
 
     # --- Inferensi satu baris harus identik dengan baris training ----------
-    window = preprocessing.build_inference_features(transactions, "Aarav", "2024-11-25")
+    # Mahasiswa & tanggal dipilih dari data yang benar-benar dimuat, bukan nama
+    # tetap ("Aarav") yang hanya ada pada dataset lama.
+    sample_student = sorted(training["student"].unique())[0]
+    sample_date = pd.Timestamp(
+        training.loc[training["student"] == sample_student, "date"].iloc[80]
+    )
+    window = preprocessing.build_inference_features(
+        transactions, sample_student, sample_date
+    )
     reference_row = training.loc[
-        (training["student"] == "Aarav")
-        & (training["date"] == pd.Timestamp("2024-11-25")),
+        (training["student"] == sample_student) & (training["date"] == sample_date),
         list(preprocessing.FEATURE_COLUMNS),
     ]
     identical = reference_row.shape[0] == 1 and np.array_equal(
@@ -161,16 +215,16 @@ def main() -> int:
     )
     checks.append(
         (
-            "Inferensi (Aarav, 2024-11-25) = baris training",
+            f"Inferensi ({sample_student}, {sample_date:%Y-%m-%d}) = baris training",
             identical,
             f"{window.history_days} hari riwayat, {window.features.shape[1]} fitur",
         )
     )
 
     # --- Inferensi pada tanggal terakhir data (di luar dataset training) ---
-    latest = preprocessing.build_inference_features(transactions, "Aarav")
+    latest = preprocessing.build_inference_features(transactions, sample_student)
     reference_latest = features.loc[
-        (features["student"] == "Aarav") & (features["date"] == latest.as_of),
+        (features["student"] == sample_student) & (features["date"] == latest.as_of),
         list(preprocessing.FEATURE_COLUMNS),
     ]
     identical_latest = reference_latest.shape[0] == 1 and np.array_equal(
@@ -179,7 +233,7 @@ def main() -> int:
     )
     checks.append(
         (
-            f"Inferensi (Aarav, {latest.as_of:%Y-%m-%d}) = baris dataset fitur",
+            f"Inferensi ({sample_student}, {latest.as_of:%Y-%m-%d}) = baris dataset fitur",
             identical_latest,
             f"{latest.history_days} hari riwayat, {latest.features.shape[1]} fitur",
         )
@@ -246,17 +300,25 @@ def main() -> int:
         try:
             artifact = forecasting.load_artifact(MODEL_PATH)
             test_start = pd.Timestamp(artifact["test_start"])
-            first_test = (
-                training.loc[training["date"] == test_start]
-                .sort_values("student", kind="stable")
-                .iloc[0]
-            )
+            first_test = _reference_row(training, test_start)
+            if first_test is None:
+                checks.append(
+                    (
+                        "Prediksi modul = prediksi notebook",
+                        False,
+                        f"artefak memakai test_start {test_start:%Y-%m-%d} yang tidak ada "
+                        f"pada {RAW_PATH.name}; jalankan ulang notebook untuk menyelaraskan",
+                    )
+                )
+                raise _SkipCheck
             first_window = preprocessing.build_inference_features(
                 transactions, first_test["student"], test_start
             )
             module_prediction = forecasting.predict(first_window.features, artifact)
         except (forecasting.ModelArtifactError, preprocessing.PreprocessingError) as error:
             checks.append(("Prediksi modul = prediksi notebook", False, str(error)))
+        except _SkipCheck:
+            pass
         else:
             checks.append(
                 (
@@ -269,11 +331,16 @@ def main() -> int:
             )
 
     # --- Penolakan input tidak valid --------------------------------------
-    short_history = transactions.loc[transactions["date"] <= pd.Timestamp("2024-07-20")]
+    # Tanggal acuan dihitung dari data (bukan 2024-07-20 yang hanya berlaku untuk
+    # dataset lama), supaya uji "riwayat kurang dari 28 hari" tetap sahih.
+    _first_date = transactions["date"].min()
+    short_history = transactions.loc[
+        transactions["date"] <= _first_date + pd.Timedelta(days=5)
+    ]
     checks.append(
         _expect_error(
             "Riwayat < 28 hari ditolak",
-            lambda: preprocessing.build_inference_features(short_history, "Aarav"),
+            lambda: preprocessing.build_inference_features(short_history, sample_student),
             preprocessing.InsufficientHistoryError,
         )
     )

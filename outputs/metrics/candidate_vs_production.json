@@ -1,0 +1,33 @@
+{
+  "candidate": {
+    "path": "models/expense_forecaster_candidate.joblib",
+    "model_name": "Linear Regression",
+    "is_main_architecture": true,
+    "val_metrics": {
+      "mae": 155924.38,
+      "rmse": 181446.26,
+      "wape_pct": 34.59
+    },
+    "test_metrics": {
+      "mae": 162213.45,
+      "rmse": 185757.41,
+      "wape_pct": 35.61
+    },
+    "ml_beats_baseline": false,
+    "val_rmse_best_model": "Random Forest Regressor",
+    "candidate_is_val_best": false
+  },
+  "production": {
+    "ada": true,
+    "model_name": "Random Forest Regressor",
+    "test_mae": 84815.43,
+    "test_rmse": 108462.29,
+    "test_wape_pct": 18.62,
+    "sha256_before": "8f0d6a256e55aa40bb852c24189d8e10bd2f08bae4595ff74316d4146cb2843d",
+    "sha256_after": "8f0d6a256e55aa40bb852c24189d8e10bd2f08bae4595ff74316d4146cb2843d"
+  },
+  "production_untouched": true,
+  "dataset_hash": "50ec8d38e81e113ace2c3cdb3cc3fe90709fdaff2ae979a2df9105583aeedaa9",
+  "split_summary_version": "1.0",
+  "selection_metric": "val_rmse"
+}
