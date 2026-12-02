@@ -260,12 +260,17 @@ direktori utama `findmind-ml/`:
 # Seluruh mahasiswa, model ML terpilih, tanggal terakhir pada data
 python scripts/predict_forecast.py
 
-# Satu mahasiswa pada tanggal tertentu
-python scripts/predict_forecast.py --student Aarav --as-of 2024-12-01
+# Satu mahasiswa pada tanggal tertentu (dataset IDR, padanan artefak produksi)
+python scripts/predict_forecast.py --student SYNTH_001 --as-of 2025-12-31 --transactions data/raw/expenses_idr_synthetic.csv
 
 # Pembanding baseline rata-rata global
-python scripts/predict_forecast.py --method baseline_global_mean
+python scripts/predict_forecast.py --method baseline_global_mean --transactions data/raw/expenses_idr_synthetic.csv
 ```
+
+`--transactions` perlu disebut karena kedua skrip CLI masih memakai bawaan
+`data/raw/expenses.csv` (dataset lama, nama seperti `Aarav`). Tanpa flag itu
+perintahnya tetap berjalan, tetapi membaca data INR dan menghasilkan
+`history_days` yang tidak ada pada dataset IDR.
 
 Hasil ditulis ke `outputs/metrics/forecast_inference_example.csv` dengan kolom
 `prediction_date`, `window_start`, `window_end`, `student`, `method`,
@@ -326,13 +331,13 @@ penalaran yang dapat ditelusuri:
 
 ```powershell
 # Seluruh mahasiswa, model ML terpilih, tanggal terakhir pada data
-python scripts/recommend.py
+python scripts/recommend.py --transactions data/raw/expenses_idr_synthetic.csv
 
-# Satu mahasiswa pada tanggal tertentu
-python scripts/recommend.py --student Aarav --as-of 2024-12-01
+# Satu mahasiswa pada tanggal tertentu (dataset IDR)
+python scripts/recommend.py --student SYNTH_001 --as-of 2025-12-31 --transactions data/raw/expenses_idr_synthetic.csv
 
 # Pembanding baseline rata-rata global
-python scripts/recommend.py --method baseline_global_mean
+python scripts/recommend.py --method baseline_global_mean --transactions data/raw/expenses_idr_synthetic.csv
 ```
 
 Hasil ditulis ke `outputs/metrics/recommendation_example.json` dengan empat blok:
@@ -385,17 +390,23 @@ Dokumentasi interaktif (Swagger UI): `http://127.0.0.1:8000/docs`.
 Contoh pemakaian:
 
 ```powershell
-# rekomendasi satu mahasiswa memakai data expenses.csv
+# rekomendasi satu mahasiswa (server membaca data/raw/expenses.csv)
 Invoke-RestMethod -Uri 'http://127.0.0.1:8000/recommend' -Method Post `
-  -ContentType 'application/json' -Body '{"student":"Priya"}' |
+  -ContentType 'application/json' -Body '{"student":"Aarav"}' |
   ConvertTo-Json -Depth 5
 
 # prediksi pada tanggal dasar tertentu dengan metode baseline
 Invoke-RestMethod -Uri 'http://127.0.0.1:8000/predict' -Method Post `
   -ContentType 'application/json' `
-  -Body '{"student":"Aarav","as_of":"2024-12-10","method":"baseline_global_mean"}' |
+  -Body '{"student":"Priya","as_of":"2024-12-10","method":"baseline_global_mean"}' |
   ConvertTo-Json -Depth 5
 ```
+
+Server membaca `data/raw/expenses.csv` (dataset lama, nama seperti `Aarav`) bila
+`transactions` tidak dikirim, sama seperti CLI. Karena itu `{"student":"SYNTH_001"}`
+tanpa `transactions` akan dijawab `200` dengan `status: "INSUFFICIENT_HISTORY"` —
+nama itu tidak ada pada dataset lama. Untuk memakai data IDR, kirim riwayat
+transaksi lewat `transactions` pada badan permintaan.
 
 **Kontrak masukan.** `student` wajib; `as_of`, `method`, dan `transactions`
 opsional. Bila `transactions` kosong, riwayat dibaca dari `data/raw/expenses.csv`.
