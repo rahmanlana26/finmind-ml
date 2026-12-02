@@ -93,26 +93,33 @@ python scripts/validate_idr_dataset.py
 # pastikan kontrak 35 fitur tidak berubah karena pergantian dataset
 python scripts/verify_dataset_feature_contract.py
 
-# Langkah 1 - praproses: data/raw/expenses.csv -> data/processed/expenses_daily_*.csv
-jupyter nbconvert --to notebook --execute --inplace notebooks/02_preprocessing/03_prepare_daily_features.ipynb
-
-# Langkah 2 - dataset forecasting: expenses_daily_features.csv -> forecast_training.csv
-jupyter nbconvert --to notebook --execute --inplace notebooks/04_forecasting/01_build_forecast_dataset.ipynb
-
-# Langkah 3 - notebook pelatihan: dibangun ulang dari generator, lalu dieksekusi
+# Langkah 1 - bangun ulang notebook dari generator, lalu eksekusi.
+# Notebook 02 membaca CSV MENTAH dataset terpilih (D7), jadi rantai kandidat di
+# bawah hanyalah prasyarat untuk dataset lama / berkas antara di data/processed/:
+#   notebooks/02_preprocessing/03_prepare_daily_features.ipynb
+#   notebooks/04_forecasting/01_build_forecast_dataset.ipynb
 python build_forecasting_notebook.py
 jupyter nbconvert --to notebook --execute --inplace notebooks/04_forecasting/02_train_evaluate_forecaster.ipynb
 
-# Langkah 4 - verifikasi
+# Langkah 2 - verifikasi (FINMIND_DATASET wajib sama dengan dataset artefak)
+$env:FINMIND_DATASET = "idr"
 python scripts/verify_pipeline_parity.py
 python scripts/verify_recommendation_parity.py
 python scripts/verify_determinism.py --full
 ```
 
-Urutan itu wajib: notebook 02 memakai `forecast_training.csv` yang dibuat
-notebook 01, dan notebook 01 memakai `expenses_daily_features.csv` yang dibuat
-notebook 03. Notebook `01_validate_expenses_dataset.ipynb` dan seluruh notebook
-`03_clustering/` tidak diperlukan untuk rantai forecasting.
+Notebook `02_train_evaluate_forecaster.ipynb` **tidak lagi memerlukan**
+`forecast_training.csv`: sejak D7 ia memanggil `preprocessing` untuk membangun
+tabel fitur langsung dari CSV mentah. Notebook `01_validate_expenses_dataset.ipynb`
+dan seluruh notebook `03_clustering/` juga tidak diperlukan untuk rantai
+forecasting. Rantai dua notebook di atas tetap berlaku bila Anda ingin
+menghasilkan ulang berkas antara di `data/processed/` (dipakai pembanding dataset
+lama).
+
+Bila `FINMIND_DATASET` tidak diisi, `verify_pipeline_parity.py` dan
+`verify_determinism.py` memakai `legacy` dan akan berhenti dengan pesan
+"Dataset terpilih tidak cocok dengan artefak di models/", bukan kegagalan parity
+yang membingungkan.
 
 `notebooks/04_forecasting/02_train_evaluate_forecaster.ipynb` **dihasilkan** oleh
 `build_forecasting_notebook.py`. Jangan menyunting berkas `.ipynb` itu langsung —
@@ -132,7 +139,7 @@ pada `README.md`.
 | `data/raw/expenses.csv` | sumber manual (privat) | pembanding, rantai lama | **ya** — lihat catatan di bawah |
 | `data/processed/expenses_daily_aggregated.csv` | notebook `03_prepare_daily_features` | notebook `01_build_forecast_dataset` | **ya** |
 | `data/processed/expenses_daily_features.csv` | notebook `03_prepare_daily_features` | notebook `01_build_forecast_dataset` | **ya** |
-| `data/processed/forecast_training.csv` | notebook `01_build_forecast_dataset` | notebook `02_train_evaluate_forecaster` | **ya** |
+| `data/processed/forecast_training.csv` | notebook `01_build_forecast_dataset` | pembanding dataset lama; **tidak** dibaca notebook 02 sejak D7 | **ya** |
 | `models/expense_forecaster.joblib` | notebook `02_train_evaluate_forecaster` | `finmind_ml.forecasting`, CLI | ya |
 | `models/forecast_metadata.json` | notebook `02_train_evaluate_forecaster` | `finmind_ml.forecasting`, CLI | ya |
 | `models/expense_forecaster_candidate.joblib` | notebook `02_train_evaluate_forecaster` (§10b, TAHAP 6) | **belum dipakai kode mana pun** — kandidat Linear Regression, menunggu D9/O4 | ya (sengaja) |
@@ -474,7 +481,8 @@ kandidat (§10b notebook 02). Yang tersisa, berurutan:
    utama diputuskan secara sadar. Bukti: `outputs/metrics/candidate_vs_production.json`.
 3. **Commit lapisan API** (`api/`, `requirements.txt`, `scripts/recommend.py`,
    `src/finmind_ml/recommendation.py`, dokumen), lalu kumpulkan bukti ke Notion:
-   keluaran keempat skrip verifikasi (29/29, 29/29, 11/11, 35/35), transkrip
+   keluaran skrip verifikasi (kontrak fitur 28/28, parity pipeline 15/15, parity
+   rekomendasi 29/29, API 35/35, determinisme 11/11 cepat + 14/14 lengkap), transkrip
    `scripts/recommend.py`, dan isi `recommendation_example.json`.
 4. **Klien Flutter baca-saja** di atas kontrak yang sekarang dibekukan D5.
    Emulator Android memakai `http://10.0.2.2:8000`; tampilkan "nominal", bukan

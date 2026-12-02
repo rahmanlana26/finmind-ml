@@ -289,13 +289,28 @@ operasional `1,5 x MAE` data uji, bukan interval kepercayaan statistik.
 Untuk membuktikan modul menghasilkan fitur yang identik dengan training:
 
 ```powershell
+$env:FINMIND_DATASET = "idr"   # wajib: sama dengan dataset artefak di models/
 python scripts/verify_pipeline_parity.py
 ```
 
-Skrip tersebut membangun ulang rantai praproses dari `data/raw/expenses.csv`
-lalu membandingkannya sel per sel dengan `data/processed/*.csv` (selisih harus
-`0.000e+00`), memeriksa urutan 35 kolom fitur terhadap artefak dan metadata,
-serta memastikan prediksi modul sama dengan prediksi yang tercatat pada notebook.
+Skrip tersebut membangun ulang rantai praproses dari CSV mentah dataset terpilih
+(`data/raw/expenses_idr_synthetic.csv` untuk `idr`), membandingkannya sel per sel
+dengan tabel hasil notebook (selisih harus `0.000e+00`), memeriksa urutan 35 kolom
+fitur terhadap artefak dan metadata, serta memastikan prediksi modul sama dengan
+prediksi yang tercatat pada notebook.
+
+`FINMIND_DATASET` **wajib** disebut karena artefak di `models/` dilatih pada
+dataset IDR. Bila variabel itu tidak diisi, skrip memakai `legacy` dan akan
+berhenti dengan pesan:
+
+```text
+Dataset terpilih tidak cocok dengan artefak di models/.
+  FINMIND_DATASET=legacy -> expenses.csv
+  Metadata artefak           -> expenses_idr_synthetic.csv
+```
+
+Pemeriksaan itu sengaja ada supaya salah dataset tidak tampil sebagai kegagalan
+parity yang membingungkan.
 
 ## Menjalankan Rekomendasi dari Terminal (Tanpa Notebook)
 
@@ -424,7 +439,8 @@ jupyter nbconvert --to notebook --execute --inplace notebooks/04_forecasting/02_
 
 # Eksekusi dengan waktu pelatihan dipin agar artefak byte-identik
 # (nilai contoh: pakai `trained_date` pada models/forecast_metadata.json)
-$env:FINMIND_TRAINED_AT = "2026-11-12 11:28:38"
+$env:FINMIND_DATASET = "idr"
+$env:FINMIND_TRAINED_AT = "2026-12-01 19:56:06"
 jupyter nbconvert --to notebook --execute --inplace notebooks/04_forecasting/02_train_evaluate_forecaster.ipynb
 ```
 
@@ -437,6 +453,7 @@ Untuk membuktikan determinisme (mode `--full` butuh sekitar satu menit karena
 notebook dieksekusi dua kali):
 
 ```powershell
+$env:FINMIND_DATASET = "idr"                   # wajib: sama dengan dataset artefak
 python scripts/verify_determinism.py           # lapis inferensi, beberapa detik
 python scripts/verify_determinism.py --full    # inferensi + pelatihan
 ```
@@ -564,6 +581,10 @@ ya, dan itu diuji, bukan diasumsikan:
 ```bash
 python scripts/verify_dataset_feature_contract.py
 ```
+
+Skrip itu memakai jalur bawaan `data/raw/expenses_idr_synthetic.csv` (IDR) dan
+`data/raw/expenses.csv` (pembanding lama); keduanya dapat diganti lewat
+`--idr` dan `--legacy`.
 
 Skrip itu menjalankan seluruh rantai praproses pada dataset IDR **dan** dataset
 lama, lalu memeriksa 28 hal. Yang terpenting:

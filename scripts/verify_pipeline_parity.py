@@ -45,6 +45,40 @@ if DATASET_NAME not in _DATASET_CHOICES:
 RAW_PATH = _DATASET_CHOICES[DATASET_NAME]
 MODEL_PATH = PROJECT_ROOT / "models" / "expense_forecaster.joblib"
 METADATA_PATH = PROJECT_ROOT / "models" / "forecast_metadata.json"
+
+
+def _guard_dataset_matches_artifact() -> None:
+    """Hentikan lebih awal bila dataset terpilih bukan dataset artefak.
+
+    Bawaan ``FINMIND_DATASET`` di skrip ini sengaja ``legacy`` (D7) agar perilaku
+    lama tidak berubah tanpa diminta. Ketika artefak di ``models/`` dilatih pada
+    dataset IDR, menjalankan skrip tanpa variabel lingkungan akan membandingkan
+    prediksi modul (data lama) dengan artefak (data IDR) dan gagal pada satu
+    pemeriksaan dengan pesan yang membingungkan. Pemeriksaan ini menggantinya
+    dengan pesan yang menyebut penyebab dan perbaikannya.
+    """
+    if not METADATA_PATH.exists():
+        return
+    try:
+        recorded = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    expected = recorded.get("training", {}).get("dataset_path")
+    if not expected:
+        return
+    expected_name = Path(expected).name
+    if expected_name == RAW_PATH.name:
+        return
+    raise SystemExit(
+        "Dataset terpilih tidak cocok dengan artefak di models/.\n"
+        f"  FINMIND_DATASET={DATASET_NAME} -> {RAW_PATH.name}\n"
+        f"  Metadata artefak           -> {expected_name}\n"
+        "Jalankan ulang dengan dataset yang sama seperti artefak, mis.:\n"
+        "  $env:FINMIND_DATASET = 'idr'"
+    )
+
+
+_guard_dataset_matches_artifact()
 NOTEBOOK_PATH = (
     PROJECT_ROOT / "notebooks" / "04_forecasting" / "02_train_evaluate_forecaster.ipynb"
 )

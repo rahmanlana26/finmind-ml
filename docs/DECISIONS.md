@@ -287,6 +287,16 @@ lama). Notebook **tidak** menyusun 35 fitur sendiri.
   mengikuti `FINMIND_DATASET`, karena keduanya membandingkan modul, notebook,
   dan artefak yang harus merujuk dataset yang sama. Bawaan keduanya tetap
   `legacy` agar perilaku lama tidak berubah tanpa diminta.
+- Bawaan `legacy` itu menyimpan jebakan: artefak di `models/` kini dilatih pada
+  dataset **IDR**, sehingga menjalankan kedua skrip tanpa variabel lingkungan
+  membuat parity gagal `28/29` pada "Prediksi modul = prediksi notebook" (modul
+  membaca data lama, artefak menyimpan hasil data IDR). Kegagalan itu terlihat
+  seperti cacat pipeline padahal hanya salah dataset. Kedua skrip karena itu
+  memanggil `_guard_dataset_matches_artifact()` lebih awal: bila
+  `training.dataset_path` pada `models/forecast_metadata.json` tidak sepadan
+  dengan dataset terpilih, skrip berhenti dan mencetak nama kedua berkas beserta
+  baris perintah yang benar. Bawaan `legacy` **tidak** diubah agar D7 tetap utuh
+  untuk dataset lama.
 
 ---
 

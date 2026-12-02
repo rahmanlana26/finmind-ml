@@ -13,7 +13,7 @@ cells.append(nbf.v4.new_markdown_cell("""# 02 - Pelatihan, Evaluasi, dan Seleksi
 **Tahap:** Forecasting - Pemisahan kronologis train/validation/test, evaluasi baseline & kandidat ML, analisis kesalahan, dokumentasi keterbatasan, dan seleksi model  
 **Proyek:** FinMind - Aplikasi Pengelolaan Keuangan Mahasiswa  
 **Notebook:** `notebooks/04_forecasting/02_train_evaluate_forecaster.ipynb`  
-**Input:** `data/processed/forecast_training.csv` (885 baris x 39 kolom)  
+**Input:** CSV mentah dataset terpilih (`data/raw/expenses_idr_synthetic.csv` untuk `FINMIND_DATASET=idr`)  
 **Output:**
 - `outputs/metrics/forecast_model_comparison.csv` (Tabel perbandingan performa baseline & model kandidat)
 - `outputs/figures/forecast_vs_actual.png` (Visualisasi komprehensif prediksi versus aktual, scatter plot, residual, dan WAPE)
@@ -212,11 +212,19 @@ print("Waktu Pelatihan    :", TRAINED_AT)
 # ==============================================================================
 cells.append(nbf.v4.new_markdown_cell("""## 2. Pemuatan dan Validasi Dataset Input
 
-Dataset masukan `forecast_training.csv` memuat 885 baris dan 39 kolom yang dihasilkan dari notebook `01_build_forecast_dataset.ipynb`. Pada notebook sebelumnya telah dibuktikan bahwa:
-- Terdapat 27 hari pertama (135 baris total untuk 5 mahasiswa) yang merupakan masa pemanasan (*warmup*) untuk fitur histori 28 hari (`expense_sum_28d`, `expense_mean_28d`, dsb.).
-- Sisa 750 baris (150 hari x 5 mahasiswa) memiliki fitur histori yang 100% lengkap.
+Notebook ini **membangun sendiri** tabel fitur dari CSV mentah dataset terpilih
+(`FINMIND_DATASET`, bawaan `idr`), bukan membaca berkas perantara beku
+`data/processed/forecast_training.csv` (D7). Akibatnya jumlah baris, jumlah
+mahasiswa, dan rentang tanggal **mengikuti data**, dan sel-sel di bawah
+melaporkan angka yang benar-benar terbaca pada eksekusi tersebut.
 
-Untuk menjaga integritas ilmiah dan menghindari bias imputasi buatan pada jendela bergerak 28 hari, data pemodelan difokuskan pada baris dengan riwayat histori lengkap (750 baris) dari tanggal `2024-07-28` sampai `2024-12-24`.
+Dua hal yang tetap berlaku untuk dataset mana pun:
+
+- Setiap mahasiswa melewati masa pemanasan (*warmup*) `MIN_HISTORY_DAYS - 1` hari
+  pertama karena fitur histori 28 hari (`expense_sum_28d`, `expense_mean_28d`,
+  dst.) belum lengkap pada hari-hari itu.
+- Baris dengan fitur histori lengkap sajalah yang dipakai untuk pemodelan, agar
+  tidak ada imputasi buatan pada jendela bergerak 28 hari.
 """))
 
 # ==============================================================================
@@ -269,8 +277,8 @@ assert df_clean["date"].min() == ANALYSIS_START, (
 )
 print(f"Ambang warmup          : {WARMUP_DAYS} hari (mulai {ANALYSIS_START:%Y-%m-%d})")
 
-print(f"\\nBaris Masa Pemanasan Dibuang : {len(raw_data) - len(df_clean)} baris (27 hari x 5 mahasiswa)")
-print(f"Baris Analisis Lengkap       : {len(df_clean)} baris (150 hari x 5 mahasiswa)")
+print(f"\\nBaris Masa Pemanasan Dibuang : {len(raw_data) - len(df_clean)} baris ({WARMUP_DAYS} hari x {n_students} mahasiswa)")
+print(f"Baris Analisis Lengkap       : {len(df_clean)} baris ({n_days} hari x {n_students} mahasiswa)")
 print(f"Rentang Tanggal Analisis     : {df_clean['date'].min():%Y-%m-%d} s.d. {df_clean['date'].max():%Y-%m-%d}")
 print(f"Nilai Kosong Setelah Filter  : {df_clean.isna().sum().sum()} sel")
 
@@ -554,8 +562,8 @@ Tiga keputusan fitur dikunci sebelum model dilatih, bukan setelah melihat hasil:
 
 | Kolom | Perlakuan | Alasan |
 |:---|:---|:---|
-| `student` | **Dikeluarkan** dari fitur | Model dilatih hanya atas 5 mahasiswa. Menjadikannya fitur membuat model bergantung pada identitas yang tidak dimiliki pengguna baru, dan nilainya di-nol-kan secara senyap oleh `handle_unknown='ignore'`. Dengan dikeluarkan, satu model dapat melayani seluruh pengguna. |
-| `day_index` | **Dikeluarkan** dari fitur | Nilai pada data uji (148-177) berada **di luar** rentang data latih (28-147). Model linier akan mengekstrapolasi tren waktu absolut - sumber error yang tidak dapat divalidasi. |
+| `student` | **Dikeluarkan** dari fitur | Model dilatih atas banyak mahasiswa sekaligus. Menjadikannya fitur membuat model bergantung pada identitas yang tidak dimiliki pengguna baru, dan nilainya di-nol-kan secara senyap oleh `handle_unknown='ignore'`. Dengan dikeluarkan, satu model dapat melayani seluruh pengguna. |
+| `day_index` | **Dikeluarkan** dari fitur | Nilai pada data uji berada **di luar** rentang data latih. Model linier akan mengekstrapolasi tren waktu absolut - sumber error yang tidak dapat divalidasi. |
 | `month`, `day_of_week` | **One-Hot Encoding** (kategorikal) | Bulan 12 tidak muncul pada data latih. Jika diperlakukan sebagai angka, model menganggap Desember "lebih besar" dari November. Sebagai kategori, nilainya aman ditangani oleh `handle_unknown='ignore'`. |
 
 Hasilnya: **35 fitur** (33 numerik + 2 kategorikal) dari 39 kolom dataset. Jumlah ini diverifikasi oleh `assert` agar kontrak tidak berubah tanpa sengaja.
@@ -2130,7 +2138,7 @@ cells.append(nbf.v4.new_code_cell("""checklist_items = [
     (
         "Mendokumentasikan keterbatasan dataset di dalam laporan",
         REPORT_MD_PATH.exists() and "Dokumentasi Keterbatasan Dataset" in REPORT_MD_PATH.read_text(encoding="utf-8"),
-        "5 poin keterbatasan terdata: sampel 5 mahasiswa, rentang 6 bulan, lumpy spending, dll."
+        "Poin keterbatasan terdata: ukuran sampel, panjang rentang, lumpy spending, dll."
     ),
     (
         "Membuat keputusan objektif apakah model layak digunakan",
