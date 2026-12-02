@@ -16,9 +16,13 @@ cells.append(nbf.v4.new_markdown_cell("""# 02 - Pelatihan, Evaluasi, dan Seleksi
 **Input:** CSV mentah dataset terpilih (`data/raw/expenses_idr_synthetic.csv` untuk `FINMIND_DATASET=idr`)  
 **Output:**
 - `outputs/metrics/forecast_model_comparison.csv` (Tabel perbandingan performa baseline & model kandidat)
+- `outputs/metrics/{dataset}_evaluation_metrics.json` (RMSE/MAE/WAPE model terpilih, jumlah sampel, periode uji, dataset, metode split, `purge_days`, toleransi)
+- `outputs/metrics/{dataset}_baseline_metrics.json` (tiga baseline pada test set yang sama + perbandingan `ml_beats_baseline`)
 - `outputs/figures/forecast_vs_actual.png` (Visualisasi komprehensif prediksi versus aktual, scatter plot, residual, dan WAPE)
 - `outputs/reports/forecast_evaluation_report.md` (Laporan evaluasi teknis dan operasional komprehensif)
 - `models/expense_forecaster.joblib` (Artefak model terpilih beserta metadata praproses)
+- `models/forecast_metadata.json` (Metadata kontrak artefak: dataset, tanggal latih, jumlah sampel, 35 fitur, hash fitur, RMSE/MAE/WAPE, toleransi, status baseline)
+- `models/backup/` (Cadangan artefak sebelumnya, dibuat sebelum berkas produksi ditimpa; bersifat lokal dan tidak di-commit)
 
 ---
 
@@ -92,6 +96,7 @@ os.environ["MPLCONFIGDIR"] = "/tmp"
 from pathlib import Path
 import hashlib
 import json
+import shutil
 import warnings
 from datetime import datetime
 
@@ -186,10 +191,18 @@ for directory in (METRICS_DIR, FIGURES_DIR, REPORTS_DIR, MODELS_DIR):
     directory.mkdir(parents=True, exist_ok=True)
 
 COMPARISON_CSV_PATH = METRICS_DIR / "forecast_model_comparison.csv"
+# Metrik dipisah per dataset (TAHAP 7). Berkas lama (forecast_model_comparison.csv)
+# tetap ditulis apa adanya agar tidak menimpa riwayat dataset sebelumnya; dua
+# berkas di bawah khusus merekam angka dataset terpilih.
+EVAL_METRICS_JSON_PATH = METRICS_DIR / f"{DATASET_NAME}_evaluation_metrics.json"
+BASELINE_METRICS_JSON_PATH = METRICS_DIR / f"{DATASET_NAME}_baseline_metrics.json"
 FIGURE_PNG_PATH = FIGURES_DIR / "forecast_vs_actual.png"
 REPORT_MD_PATH = REPORTS_DIR / "forecast_evaluation_report.md"
 MODEL_JOBLIB_PATH = MODELS_DIR / "expense_forecaster.joblib"
 MODEL_METADATA_PATH = MODELS_DIR / "forecast_metadata.json"
+# Cadangan artefak sebelumnya (TAHAP 8). Disimpan lokal, tidak ikut di-commit:
+# gunanya jalur kembali bila artefak baru bermasalah, bukan artefak sumber.
+MODEL_BACKUP_DIR = MODELS_DIR / "backup"
 
 RANDOM_STATE = 42
 
@@ -1291,7 +1304,10 @@ display(decision_criteria_df[["Kriteria", "Ambang Batas", f"Hasil {best_model_na
 
 passed_count = int(decision_criteria_df["Lulus"].sum())
 verdict_status = "LAYAK_PROTOTIPE_V1" if ml_has_value else "LAYAK_PROTOTIPE_V1_NILAI_TAMBAH_ML_BELUM_TERBUKTI"
-tolerance_nominal = 1.5 * sel_mae
+# Aturan toleransi operasional: 1,5 x MAE data uji. Angka 1,5 adalah konstanta
+# kebijakan (bukan hasil pengukuran), dipakai juga oleh finmind_ml.forecasting.
+TOLERANCE_MULTIPLIER = 1.5
+tolerance_nominal = TOLERANCE_MULTIPLIER * sel_mae
 value_text = (
     "**Model terpilih mengungguli baseline terbaik.** Nilai tambah Machine Learning terbukti pada periode uji."
     if ml_has_value else
@@ -1449,7 +1465,42 @@ for _block in _reloaded_split["splits"].values():
 # ==============================================================================
 # Cell 21: Section 10 Code
 # ==============================================================================
-cells.append(nbf.v4.new_code_cell("""# Simpan model beserta metadata penunjang (seluruh nilai dihitung, bukan literal)
+cells.append(nbf.v4.new_code_cell("""# --- TAHAP 8: cadangkan artefak sebelumnya SEBELUM berkas ditimpa ---------------
+# Backup memakai trained_date artefak LAMA sebagai penanda, sehingga:
+#   (a) dua backup berbeda tidak saling menimpa, dan
+#   (b) berkas cadangan terurut sesuai waktu pelatihan, bukan waktu penyalinan.
+# Bila artefak lama tidak ada (instalasi baru), langkah ini dilewati tanpa gagal.
+def _backup_previous_artifact() -> None:
+    if not MODEL_JOBLIB_PATH.exists():
+        print("Backup artefak lama              : dilewati (belum ada artefak sebelumnya)")
+        return
+    try:
+        _previous = joblib.load(MODEL_JOBLIB_PATH)
+        _stamp = str(_previous.get("trained_date", "unknown")).replace(":", "-").replace(" ", "_")
+        _previous_name = str(_previous.get("model_name", "unknown")).replace(" ", "_")
+    except Exception as exc:  # berkas rusak tetap harus dicadangkan
+        print(f"Backup artefak lama              : penanda tidak terbaca ({exc})")
+        _stamp, _previous_name = "unknown", "unknown"
+
+    _target = MODEL_BACKUP_DIR / f"expense_forecaster__{_stamp}__{_previous_name}.joblib"
+    if _target.exists():
+        print(f"Backup artefak lama              : sudah ada, dilewati ({_target.name})")
+        return
+
+    MODEL_BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(MODEL_JOBLIB_PATH, _target)
+    print(f"Backup artefak lama disimpan ke   : {_target.relative_to(PROJECT_ROOT)}")
+
+    if MODEL_METADATA_PATH.exists():
+        _meta_target = MODEL_BACKUP_DIR / f"forecast_metadata__{_stamp}.json"
+        if not _meta_target.exists():
+            shutil.copy2(MODEL_METADATA_PATH, _meta_target)
+            print(f"Backup metadata lama disimpan ke  : {_meta_target.relative_to(PROJECT_ROOT)}")
+
+
+_backup_previous_artifact()
+
+# Simpan model beserta metadata penunjang (seluruh nilai dihitung, bukan literal)
 model_payload = {
     "model_name": best_model_name,
     "pipeline": best_pipeline,
@@ -1501,8 +1552,14 @@ model_payload = {
 
 joblib.dump(model_payload, MODEL_JOBLIB_PATH)
 
+# Sidik jari berkas artefak (TAHAP 8). Metadata mencatat SHA-256 isi joblib yang
+# benar-benar ditulis, sehingga "berkas yang dimuat API = berkas yang dievaluasi"
+# dapat dibuktikan, bukan diasumsikan dari ukuran berkas saja.
+ARTIFACT_SHA256 = hashlib.sha256(MODEL_JOBLIB_PATH.read_bytes()).hexdigest()
+
 print(f"Model Terpilih Berhasil Disimpan ke: {MODEL_JOBLIB_PATH.relative_to(PROJECT_ROOT)}")
 print(f"Ukuran Berkas Model               : {MODEL_JOBLIB_PATH.stat().st_size:,} byte")
+print(f"SHA-256 Artefak Model             : {ARTIFACT_SHA256[:16]}...")
 
 # --- Metadata model untuk modul inferensi (forecast_metadata.json) -------------
 # Seluruh nilai dihitung dari objek yang sudah ada; tidak ada angka yang diketik.
@@ -1519,6 +1576,7 @@ model_metadata = {
         "file": MODEL_JOBLIB_PATH.name,
         "path": MODEL_JOBLIB_PATH.relative_to(PROJECT_ROOT).as_posix(),
         "size_bytes": int(MODEL_JOBLIB_PATH.stat().st_size),
+        "sha256": ARTIFACT_SHA256,
         "trained_date": model_payload["trained_date"],
         "dataset_hash": input_sha256,
     },
@@ -1596,6 +1654,135 @@ print(f"Metadata Model Disimpan ke        : {MODEL_METADATA_PATH.relative_to(PRO
 print(f"Batas histori minimum             : {MIN_HISTORY_DAYS} hari (warmup {WARMUP_DAYS} hari)")
 print(f"Sidik jari urutan fitur           : {FEATURE_FINGERPRINT[:16]}...")
 
+# --- Berkas metrik terpisah per dataset (TAHAP 7) ------------------------------
+# Dua berkas di bawah merekam angka evaluasi dataset terpilih secara eksplisit,
+# sehingga angka IDR tidak lagi hanya "menumpang" di baris CSV gabungan atau di
+# dalam joblib. Seluruh nilai dibaca dari comparison_df / split summary yang sudah
+# dihitung di sel sebelumnya; tidak ada angka yang diketik manual (T0.4).
+_test_block = _reloaded_split["splits"]["test"]
+_split_rule = _reloaded_split["aturan"]
+
+evaluation_metrics = {
+    "schema_version": "1.0",
+    "dataset": {
+        "nama": DATASET_NAME,
+        "path": INPUT_PATH.relative_to(PROJECT_ROOT).as_posix(),
+        "sha256": input_sha256,
+    },
+    "model": {
+        "name": best_model_name,
+        "role": "production",
+        "artifact_path": MODEL_JOBLIB_PATH.relative_to(PROJECT_ROOT).as_posix(),
+        "is_selected": True,
+        "selection_metric": SELECTION_METRIC,
+    },
+    "target": {
+        "column": TARGET_COL,
+        "horizon_days": int(HORIZON_DAYS),
+    },
+    "testing": {
+        "n_samples": int(len(test_df)),
+        "n_students": int(test_df["student"].nunique()),
+        "n_days": int(_test_block["jumlah_hari"]),
+        "period_start": _test_block["tanggal_mulai"],
+        "period_end": _test_block["tanggal_selesai"],
+        "split_method": _split_rule["metode"],
+        "split_version": _reloaded_split["split_version"],
+        "purge_days": int(_split_rule["purge_days"]),
+        "purge_rows_total": int(model_payload["split_summary"]["purge_rows"]),
+        "target_definition": (
+            "jumlah total_expense 7 hari setelah tanggal acuan (as_of); "
+            "dihitung dari transaksi masa depan, bukan dari fitur"
+        ),
+    },
+    "metrics": {
+        "rmse": round(float(selected_row["test_rmse"]), 2),
+        "mae": round(float(selected_row["test_mae"]), 2),
+        "wape_pct": round(float(selected_row["test_wape_%"]), 2),
+    },
+    "tolerance": {
+        "rule": "1.5 x test MAE (toleransi operasional, bukan kuantil residual)",
+        "mae_source": "test_metrics.mae model terpilih pada dataset ini",
+        "multiplier": round(TOLERANCE_MULTIPLIER, 4),
+        "nominal": round(float(tolerance_nominal), 2),
+    },
+}
+
+baseline_metrics = {
+    "schema_version": "1.0",
+    "dataset": {
+        "nama": DATASET_NAME,
+        "path": INPUT_PATH.relative_to(PROJECT_ROOT).as_posix(),
+        "sha256": input_sha256,
+    },
+    "target": {
+        "column": TARGET_COL,
+        "horizon_days": int(HORIZON_DAYS),
+    },
+    "testing": {
+        "n_samples": int(len(test_df)),
+        "n_students": int(test_df["student"].nunique()),
+        "n_days": int(_test_block["jumlah_hari"]),
+        "period_start": _test_block["tanggal_mulai"],
+        "period_end": _test_block["tanggal_selesai"],
+        "split_method": _split_rule["metode"],
+        "split_version": _reloaded_split["split_version"],
+        "purge_days": int(_split_rule["purge_days"]),
+        "note": (
+            "Baseline diukur pada test_df dan TARGET_COL yang sama dengan model, "
+            "sehingga perbandingannya setara."
+        ),
+    },
+    "baselines": [
+        {
+            "name": str(r["model_name"]),
+            "rmse": round(float(r["test_rmse"]), 2),
+            "mae": round(float(r["test_mae"]), 2),
+            "wape_pct": round(float(r["test_wape_%"]), 2),
+        }
+        for _, r in comparison_df[comparison_df["model_type"] == "baseline"].iterrows()
+    ],
+    "best_baseline": {
+        "name": str(best_baseline_row["model_name"]),
+        "selection_metric": REPORT_METRIC,
+        "rmse": round(float(best_baseline_row["test_rmse"]), 2),
+        "mae": round(float(best_baseline_row["test_mae"]), 2),
+        "wape_pct": round(float(best_baseline_row["test_wape_%"]), 2),
+    },
+    "comparison": {
+        "model_name": best_model_name,
+        "model_test_rmse": round(float(selected_row["test_rmse"]), 2),
+        "baseline_test_rmse": round(float(best_baseline_row["test_rmse"]), 2),
+        "rmse_delta": round(
+            float(selected_row["test_rmse"]) - float(best_baseline_row["test_rmse"]), 2
+        ),
+        "wape_improvement_vs_naive_pct": round(
+            float(selected_row["wape_improvement_vs_naive_%"]), 2
+        ),
+        "ml_beats_baseline": bool(
+            float(selected_row["test_rmse"]) < float(best_baseline_row["test_rmse"])
+        ),
+    },
+}
+
+EVAL_METRICS_JSON_PATH.write_text(
+    json.dumps(evaluation_metrics, indent=2, ensure_ascii=False) + "\\n",
+    encoding="utf-8",
+)
+BASELINE_METRICS_JSON_PATH.write_text(
+    json.dumps(baseline_metrics, indent=2, ensure_ascii=False) + "\\n",
+    encoding="utf-8",
+)
+
+print(f"Metrik evaluasi disimpan ke       : {EVAL_METRICS_JSON_PATH.relative_to(PROJECT_ROOT)}")
+print(f"Metrik baseline disimpan ke       : {BASELINE_METRICS_JSON_PATH.relative_to(PROJECT_ROOT)}")
+print(f"Periode uji                       : {_test_block['tanggal_mulai']} s.d. "
+      f"{_test_block['tanggal_selesai']} ({_test_block['jumlah_hari']} hari, "
+      f"{len(test_df):,} sampel)")
+print(f"Toleransi operasional             : +/-{tolerance_nominal:.2f} nominal "
+      f"({TOLERANCE_MULTIPLIER} x MAE uji {float(selected_row['test_mae']):.2f})")
+print(f"ML mengungguli baseline           : {baseline_metrics['comparison']['ml_beats_baseline']}")
+
 # --- Uji muat ulang (reload test) dan inferensi pengguna BARU ------------------
 loaded_payload = joblib.load(MODEL_JOBLIB_PATH)
 inference_pipeline = loaded_payload["pipeline"]
@@ -1617,7 +1804,16 @@ assert abs(pred_new_student - pred_with_identity) < 1e-9, (
     "Kolom identitas mempengaruhi prediksi - model masih bergantung pada mahasiswa!"
 )
 
+# Integritas berkas (TAHAP 8): metadata yang ditulis harus menunjuk isi joblib
+# yang benar-benar ada di disk saat ini, bukan berkas lain.
+_reloaded_sha256 = hashlib.sha256(MODEL_JOBLIB_PATH.read_bytes()).hexdigest()
+_metadata_sha256 = json.loads(MODEL_METADATA_PATH.read_text(encoding="utf-8"))["artifact"]["sha256"]
+assert _reloaded_sha256 == _metadata_sha256 == ARTIFACT_SHA256, (
+    "SHA-256 artefak tidak cocok dengan metadata - berkas yang dimuat bukan yang dievaluasi!"
+)
+
 print("Verifikasi Muat Ulang Model Sukses!")
+print(f"Integritas SHA-256 : cocok dengan metadata ({_reloaded_sha256[:16]}...)")
 print(f"Model ID          : {loaded_payload['model_name']}")
 print(f"Fitur Input       : {len(loaded_payload['feature_columns'])} kolom")
 print(f"Hash Dataset      : {loaded_payload['dataset_hash'][:12]}...")
@@ -1795,6 +1991,7 @@ cells.append(nbf.v4.new_code_cell("""candidate_metadata = {
         "file": CANDIDATE_JOBLIB_PATH.name,
         "path": CANDIDATE_JOBLIB_PATH.relative_to(PROJECT_ROOT).as_posix(),
         "size_bytes": int(CANDIDATE_JOBLIB_PATH.stat().st_size),
+        "sha256": hashlib.sha256(CANDIDATE_JOBLIB_PATH.read_bytes()).hexdigest(),
         "trained_date": candidate_payload["trained_date"],
         "dataset_hash": input_sha256,
     },

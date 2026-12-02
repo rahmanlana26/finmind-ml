@@ -1,0 +1,58 @@
+{
+  "schema_version": "1.0",
+  "dataset": {
+    "nama": "idr",
+    "path": "data/raw/expenses_idr_synthetic.csv",
+    "sha256": "50ec8d38e81e113ace2c3cdb3cc3fe90709fdaff2ae979a2df9105583aeedaa9"
+  },
+  "target": {
+    "column": "target_expense_next_7d",
+    "horizon_days": 7
+  },
+  "testing": {
+    "n_samples": 1500,
+    "n_students": 30,
+    "n_days": 50,
+    "period_start": "2025-11-05",
+    "period_end": "2025-12-24",
+    "split_method": "time-based chronological split (tanpa shuffle)",
+    "split_version": "1.0",
+    "purge_days": 7,
+    "note": "Baseline diukur pada test_df dan TARGET_COL yang sama dengan model, sehingga perbandingannya setara."
+  },
+  "baselines": [
+    {
+      "name": "Baseline (Naive 7-Day Sum)",
+      "rmse": 211733.3,
+      "mae": 166148.0,
+      "wape_pct": 36.48
+    },
+    {
+      "name": "Baseline (Global Train Mean)",
+      "rmse": 139237.28,
+      "mae": 111339.49,
+      "wape_pct": 24.44
+    },
+    {
+      "name": "Baseline (Student Train Mean)",
+      "rmse": 132485.55,
+      "mae": 105789.02,
+      "wape_pct": 23.22
+    }
+  ],
+  "best_baseline": {
+    "name": "Baseline (Student Train Mean)",
+    "selection_metric": "test_rmse",
+    "rmse": 132485.55,
+    "mae": 105789.02,
+    "wape_pct": 23.22
+  },
+  "comparison": {
+    "model_name": "Random Forest Regressor",
+    "model_test_rmse": 108462.29,
+    "baseline_test_rmse": 132485.55,
+    "rmse_delta": -24023.26,
+    "wape_improvement_vs_naive_pct": 48.95,
+    "ml_beats_baseline": true
+  }
+}

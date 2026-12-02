@@ -110,6 +110,8 @@ NOTEBOOK_PATH = (
 # Artefak hasil notebook pelatihan yang wajib byte-identik antar eksekusi.
 BUILD_ARTIFACTS = (
     PROJECT_ROOT / "outputs" / "metrics" / "forecast_model_comparison.csv",
+    PROJECT_ROOT / "outputs" / "metrics" / "idr_evaluation_metrics.json",
+    PROJECT_ROOT / "outputs" / "metrics" / "idr_baseline_metrics.json",
     PROJECT_ROOT / "outputs" / "figures" / "forecast_vs_actual.png",
     PROJECT_ROOT / "outputs" / "reports" / "forecast_evaluation_report.md",
     PROJECT_ROOT / "models" / "expense_forecaster.joblib",
@@ -320,6 +322,18 @@ def _inference_checks(artifact: dict, metadata: dict, transactions) -> list[tupl
             "Ukuran artefak pada metadata sesuai berkas",
             recorded_size == MODEL_PATH.stat().st_size,
             f"{recorded_size:,} byte",
+        )
+    )
+
+    # Integritas isi artefak (TAHAP 8): ukuran bisa sama walau isi berbeda, jadi
+    # SHA-256 ikut diperiksa agar "berkas yang dimuat = berkas yang dievaluasi".
+    recorded_artifact_sha = metadata["artifact"].get("sha256")
+    actual_artifact_sha = _sha256(MODEL_PATH)
+    checks.append(
+        (
+            "SHA-256 artefak pada metadata sesuai berkas",
+            recorded_artifact_sha == actual_artifact_sha,
+            f"sha256 {actual_artifact_sha[:16]}...",
         )
     )
 

@@ -6,6 +6,7 @@
     "file": "expense_forecaster_candidate.joblib",
     "path": "models/expense_forecaster_candidate.joblib",
     "size_bytes": 8495,
+    "sha256": "204bd4e2c394a6cd836f3709deaeea79bc3efab460b946d6dcd8269ba9aa5014",
     "trained_date": "2026-12-01 19:56:06",
     "dataset_hash": "50ec8d38e81e113ace2c3cdb3cc3fe90709fdaff2ae979a2df9105583aeedaa9"
   },

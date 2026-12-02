@@ -169,14 +169,21 @@ class ForecastRequest(BaseModel):
     (perilaku yang sama dengan CLI). Dengan ``transactions``, riwayat diambil
     dari kiriman klien sehingga penolakan input tidak valid dapat diuji lewat
     HTTP, bukan hanya lewat modul.
+
+    .. note::
+       ``data/raw/expenses.csv`` adalah **dataset lama** (5 mahasiswa, nominal
+       INR, 2024) yang dipertahankan sebagai pembanding. Artefak produksi
+       dilatih pada ``data/raw/expenses_idr_synthetic.csv`` (30 mahasiswa,
+       IDR, 2025), sehingga nama seperti ``SYNTH_001`` hanya dikenali bila
+       riwayat dikirim lewat ``transactions``.
     """
 
     model_config = ConfigDict(
         extra="forbid",
         json_schema_extra={
             "examples": [
-                {"student": "Priya", "method": "ml"},
-                {"student": "Priya", "as_of": "2024-12-31"},
+                {"student": "SYNTH_001", "method": "ml"},
+                {"student": "SYNTH_001", "as_of": "2025-12-31"},
             ]
         },
     )

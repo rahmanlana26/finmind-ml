@@ -208,8 +208,7 @@ deterministik dan gerbang validasinya.
 
 **Keputusan.** Dataset IDR sintetis dipakai sebagai **dataset latih untuk
 pengembangan berikutnya**, sementara dataset lama tetap dipertahankan sebagai
-pembanding. Artefak di `models/` **tidak** dilatih ulang pada tahap ini; seluruh
-angka pada `HANDOVER.md` §5.3 masih berasal dari dataset lama.
+pembanding.
 
 Batasnya ditegaskan:
 
@@ -223,6 +222,16 @@ Batasnya ditegaskan:
 3. **Kontrak fitur tidak berubah.** Dataset baru menghasilkan `FEATURE_COLUMNS`
    yang sama — 35 kolom, nama dan urutan identik — sehingga
    `PREPROCESSING_VERSION` tetap `1.0.0` dan skema artefak tetap sah.
+4. **Model belum tervalidasi pada transaksi nyata.** Seluruh metrik pada
+   `HANDOVER.md` §5.3 diukur pada *test set* yang dibangkitkan generator yang
+   sama. Angka itu membuktikan model belajar pola dataset sintetis, **bukan**
+   bahwa model mampu memprediksi pengeluaran mahasiswa Indonesia sungguhan.
+   Klaim semacam itu menuntut data transaksi nyata yang belum tersedia.
+
+**Status artefak.** Artefak di `models/` kini **dilatih ulang** pada dataset IDR
+sintetis (`Random Forest Regressor`, test RMSE 108.462,29). Dataset lama tidak
+lagi menjadi sumber angka artefak; ia dipertahankan sebagai pembanding dan
+sebagai jalur uji API tanpa kiriman klien (D5).
 
 **Konsekuensi.**
 

@@ -59,3 +59,7 @@ outputs/metrics/**/*.csv
 !outputs/metrics/recommendation_example.json
 outputs/logs/*.log
 
+# Cadangan artefak model (dibuat notebook sebelum menimpa artefak produksi).
+# Bersifat lokal sebagai jalur kembali, bukan artefak sumber; dipulihkan manual.
+models/backup/
+

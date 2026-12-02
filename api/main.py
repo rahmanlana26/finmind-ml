@@ -22,6 +22,15 @@ Keduanya menerima ``transactions`` opsional:
 - **diisi** — riwayat diambil dari kiriman klien, sehingga penolakan input tidak
   valid (nominal negatif, kategori tak dikenal) dapat terjadi lewat HTTP.
 
+.. note::
+   ``data/raw/expenses.csv`` adalah **dataset lama** (5 mahasiswa, nominal INR,
+   2024) yang dipertahankan sebagai pembanding dan sebagai jalur uji tanpa
+   kiriman klien. Artefak produksi dilatih pada
+   ``data/raw/expenses_idr_synthetic.csv`` (30 mahasiswa, IDR, 2025). Nama
+   mahasiswa IDR seperti ``SYNTH_001`` hanya dikenali bila riwayat dikirim lewat
+   ``transactions``; tanpa itu permintaan dijawab ``200`` dengan
+   ``status: "INSUFFICIENT_HISTORY"``, bukan galat.
+
 Kode status yang mungkin diterima klien:
 
 - ``200`` — berhasil. Juga dipakai untuk ``status: "INSUFFICIENT_HISTORY"``
@@ -110,12 +119,14 @@ ArtifactDep = Annotated[dict, Depends(get_artifact)]
 def quiet_unknown_categories() -> Iterator[None]:
     """Meredam satu peringatan ``sklearn`` yang sudah diketahui penyebabnya.
 
-    ``OneHotEncoder(handle_unknown="ignore")`` dilatih hanya pada bulan Jul-Nov
-    2024, sehingga transformasi untuk Desember/Januari memicu ``UserWarning``.
-    Itu perilaku kontrak fitur yang sudah dicatat pada ``docs/HANDOVER.md``, bukan
-    galat, dan **tidak** boleh menjadi catatan pada entri JSON — bentuk keluaran
-    harus tetap sama dengan CLI. Peredaman dibatasi pada pesan itu saja agar
-    peringatan lain tetap terlihat di log server.
+    ``OneHotEncoder(handle_unknown="ignore")`` hanya belajar kategori dari bulan
+    dan hari yang muncul di data latih, sehingga transformasi untuk nilai di luar
+    rentang itu (mis. Desember/Januari pada dataset lama 2024, atau hari yang
+    tidak ada di data latih) memicu ``UserWarning``. Itu perilaku kontrak fitur
+    yang sudah dicatat pada ``docs/HANDOVER.md``, bukan galat, dan **tidak** boleh
+    menjadi catatan pada entri JSON — bentuk keluaran harus tetap sama dengan
+    CLI. Peredaman dibatasi pada pesan itu saja agar peringatan lain tetap
+    terlihat di log server.
     """
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message=f".*{UNKNOWN_CATEGORY_WARNING}.*")

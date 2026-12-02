@@ -31,8 +31,13 @@ Baseline terbaik (Student Train Mean) mencapai RMSE **132485.55** (WAPE 23.22%),
 sehingga `ml_beats_baseline: true` dan status artefak `LAYAK_PROTOTIPE_V1`
 (5 dari 5 kriteria lolos). Artinya: prediksi boleh dipakai sebagai estimasi
 anggaran berinterval ±127223 nominal, dan model **terbukti mengungguli baseline**
-pada dataset IDR ini — tetapi tetap merupakan prototipe, bukan model produksi,
-karena data latihnya sintetis (lihat D6 dan D8).
+pada dataset IDR ini — tetapi tetap merupakan prototipe, bukan model produksi.
+
+> **Batas klaim.** Seluruh angka di atas diukur pada *test set* yang dibangkitkan
+> `scripts/generate_finmind_idr_dataset.py`, yaitu **data sintetis**. Angka itu
+> membuktikan model belajar pola dataset tersebut, **bukan** bahwa model sudah
+> tervalidasi pada transaksi nyata mahasiswa Indonesia. Validasi semacam itu
+> menuntut data transaksi sungguhan yang belum tersedia (D6, D8).
 
 Arsitektur yang diminta sebagai model utama adalah **Linear Regression**, dan
 model itu sudah dilatih ulang pada dataset IDR dengan cakupan fitting Training
@@ -56,10 +61,10 @@ Jalankan dari akar repo, di dalam `.venv/` yang aktif:
 | --- | --- |
 | `python scripts/validate_idr_dataset.py` | `16/16 pemeriksaan lulus`, exit `0`, JSON + laporan Markdown ditulis |
 | `python scripts/verify_dataset_feature_contract.py` | `28 lulus / 0 gagal` — dataset IDR menghasilkan 35 fitur yang sama dengan dataset lama |
-| `python scripts/verify_pipeline_parity.py` | `29 lulus / 0 gagal`, selisih nilai `0.000e+00` |
+| `python scripts/verify_pipeline_parity.py` | `15 lulus / 0 gagal`, selisih nilai `0.000e+00` |
 | `python scripts/verify_recommendation_parity.py` | `29 lulus / 0 gagal`, selisih nilai `0.000e+00` |
-| `python scripts/verify_determinism.py` | `11 lulus / 0 gagal` (beberapa detik) |
-| `python scripts/verify_determinism.py --full` | `14 lulus / 0 gagal` (sekitar satu menit) |
+| `python scripts/verify_determinism.py` | `12 lulus / 0 gagal` (beberapa detik) |
+| `python scripts/verify_determinism.py --full` | `15 lulus / 0 gagal` (sekitar satu menit) |
 | `python api/test_api.py` | `35 lulus / 0 gagal` (API = modul = CLI = golden file) |
 | `python scripts/predict_forecast.py` | tabel 5 prediksi, status kelayakan tercetak, exit `0` |
 | `python scripts/recommend.py` | tabel 5 rekomendasi, `recommendation_example.json` ditulis, exit `0` |
@@ -142,10 +147,13 @@ pada `README.md`.
 | `data/processed/forecast_training.csv` | notebook `01_build_forecast_dataset` | pembanding dataset lama; **tidak** dibaca notebook 02 sejak D7 | **ya** |
 | `models/expense_forecaster.joblib` | notebook `02_train_evaluate_forecaster` | `finmind_ml.forecasting`, CLI | ya |
 | `models/forecast_metadata.json` | notebook `02_train_evaluate_forecaster` | `finmind_ml.forecasting`, CLI | ya |
+| `models/backup/expense_forecaster__<trained_date>__<model>.joblib` | notebook `02_train_evaluate_forecaster` (TAHAP 8) | **tidak** — cadangan rollback lokal | **tidak** (di-`.gitignore`) |
 | `models/expense_forecaster_candidate.joblib` | notebook `02_train_evaluate_forecaster` (§10b, TAHAP 6) | **belum dipakai kode mana pun** — kandidat Linear Regression, menunggu D9/O4 | ya (sengaja) |
 | `models/forecast_metadata_candidate.json` | notebook `02_train_evaluate_forecaster` (§10b) | pemeriksaan manual | ya (sengaja) |
 | `outputs/metrics/candidate_vs_production.json` | notebook `02_train_evaluate_forecaster` (§10b) | bukti D9/O4 | ya (sengaja) |
 | `outputs/metrics/forecast_model_comparison.csv` | notebook `02_train_evaluate_forecaster` | laporan, dokumentasi | **ya** |
+| `outputs/metrics/idr_evaluation_metrics.json` | notebook `02_train_evaluate_forecaster` | metrik model terpilih pada dataset IDR (RMSE/MAE/WAPE, sampel, periode uji, `purge_days`, toleransi) | ya (sengaja) |
+| `outputs/metrics/idr_baseline_metrics.json` | notebook `02_train_evaluate_forecaster` | tiga baseline IDR pada test set yang sama + bukti `ml_beats_baseline` | ya (sengaja) |
 | `outputs/figures/forecast_vs_actual.png` | notebook `02_train_evaluate_forecaster` | laporan | **ya** |
 | `outputs/reports/forecast_evaluation_report.md` | notebook `02_train_evaluate_forecaster` | laporan | ya |
 | `outputs/reports/dataset_idr_validation_report.md` | `scripts/validate_idr_dataset.py` | laporan validasi dataset (naratif) | ya (sengaja) |
@@ -313,6 +321,14 @@ Masukan: `student` wajib; `as_of`, `method`, dan `transactions` opsional. Tanpa
 riwayat divalidasi `preprocessing.validate_transactions` (aturan sama dengan jalur
 CSV, termasuk pesan penolakan yang sama).
 
+> **Catatan dataset bawaan.** `data/raw/expenses.csv` adalah **dataset lama**
+> (5 mahasiswa, nominal INR, 2024) yang dipertahankan sebagai pembanding dan
+> sebagai jalur uji tanpa kiriman klien (D5). Artefak produksi dilatih pada
+> `data/raw/expenses_idr_synthetic.csv` (30 mahasiswa, IDR, 2025), sehingga nama
+> seperti `SYNTH_001` **hanya** dikenali bila riwayat dikirim lewat
+> `transactions`. Tanpa itu permintaan dijawab `200` +
+> `status: "INSUFFICIENT_HISTORY"`, bukan galat.
+
 | Kode | Arti |
 | --- | --- |
 | `200` | berhasil; juga untuk `status: "INSUFFICIENT_HISTORY"` dengan `predicted_total_expense_7d: null` |
@@ -323,6 +339,19 @@ Dokumen JSON disusun `recommendation.build_payload()` — fungsi yang juga dipak
 `scripts/recommend.py` — sehingga API tidak mungkin menyimpang dari CLI. Tidak ada
 pelatihan, penulisan data, atau ambang baru di lapisan ini. Bila bentuk berubah,
 `schema_version` wajib naik dan `api/test_api.py` harus diperbarui.
+
+**Verifikasi terhadap artefak terbaru.** `python api/test_api.py` → `35/35 lulus`.
+Nilai yang dikembalikan API berasal langsung dari artefak, bukan angka tertanam:
+
+| Endpoint | Bukti | Nilai |
+| --- | --- | --- |
+| `GET /health` | `model.name` / `status` / `tolerance_nominal` | `Random Forest Regressor` / `LAYAK_PROTOTIPE_V1` / `127223.14` |
+| `POST /predict` | `tolerance` = `1,5 × MAE` artefak; `model_status` ikut | `127223.14`, `LAYAK_PROTOTIPE_V1` |
+| `POST /recommend` | `POST /predict` = nilai `/recommend` | `529011.24` vs `529011.24` (selisih `0`) |
+
+Perbandingan dengan golden file tetap memakai dataset lama (`Priya`) karena
+`outputs/metrics/recommendation_example.json` sengaja dibekukan sebagai kontrak
+D5, bukan karena API masih terikat dataset lama.
 
 ## 6. Status pekerjaan
 

@@ -475,7 +475,8 @@ sehingga eksekusi ulang tidak mengubah artefak yang ada. Hasil yang diharapkan:
 
 Batas yang perlu diketahui:
 
-- `forecast_model_comparison.csv`, `forecast_vs_actual.png`,
+- `forecast_model_comparison.csv`, `idr_evaluation_metrics.json`,
+  `idr_baseline_metrics.json`, `forecast_vs_actual.png`,
   `expense_forecaster.joblib`, `forecast_metadata.json`, dan
   `forecast_evaluation_report.md` byte-identik antar dua eksekusi dengan waktu
   pelatihan yang sama.
@@ -583,6 +584,12 @@ Angka yang dilaporkan adalah **asumsi generator**
 mahasiswa Indonesia. Rinciannya ada di
 [`data/raw/README_expenses_idr_synthetic.md`](data/raw/README_expenses_idr_synthetic.md).
 
+Model **belum tervalidasi pada transaksi nyata**. Seluruh metrik diukur pada
+*test set* yang dibangkitkan generator yang sama, sehingga yang terbukti adalah
+kemampuan model mempelajari pola dataset sintetis — bukan kemampuannya
+memprediksi pengeluaran mahasiswa Indonesia sungguhan. Model berstatus prototipe
+(`LAYAK_PROTOTIPE_V1`), bukan model siap produksi.
+
 ### Kompatibilitas dengan praproses: kontrak 35 fitur tidak berubah
 
 Lolos validasi berarti dataset **konsisten secara teknis**. Pertanyaan berikutnya
@@ -638,6 +645,39 @@ Regressor** dengan test RMSE 108462.29, MAE 84815.43, dan WAPE 18.62% —
 mengungguli baseline terbaik (Student Train Mean, RMSE 132485.55). Alasannya
 dicatat pada **D6**, **D7**, dan **D8** di
 [`docs/DECISIONS.md`](docs/DECISIONS.md).
+
+Angka di atas tidak diketik manual: keduanya dibekukan ke berkas metrik khusus
+dataset IDR, terpisah dari metrik dataset lama.
+
+| Berkas | Isi |
+| --- | --- |
+| `outputs/metrics/idr_evaluation_metrics.json` | RMSE/MAE/WAPE model terpilih, jumlah sampel & mahasiswa, periode uji (2025-11-05 s.d. 2025-12-24), path + SHA-256 dataset, metode split, `purge_days`, dan toleransi operasional |
+| `outputs/metrics/idr_baseline_metrics.json` | Tiga baseline (naif, global mean, student mean) diukur pada test set dan target yang **sama**, baseline terbaik, serta `ml_beats_baseline` sebagai hasil perbandingan |
+
+`ml_beats_baseline` dihitung dari `test_rmse` model terpilih terhadap baseline
+terbaik (`108462.29 < 132485.55`), bukan ditetapkan manual. Baseline memakai
+`test_df` dan kolom `target_expense_next_7d` yang sama dengan model, sehingga
+perbandingannya setara.
+
+### Integritas dan cadangan artefak
+
+`models/forecast_metadata.json` mencatat `artifact.sha256`, yaitu SHA-256 isi
+`models/expense_forecaster.joblib` yang benar-benar ditulis. Ukuran berkas saja
+tidak cukup: dua artefak berbeda dapat berukuran sama. Dengan hash ini, klaim
+"berkas yang dimuat API = berkas yang dievaluasi" dapat dibuktikan, dan
+`scripts/verify_determinism.py` memeriksanya pada setiap eksekusi.
+
+Sebelum artefak produksi ditimpa, notebook menyalin artefak sebelumnya ke
+`models/backup/` dengan nama memuat `trained_date` artefak lama:
+
+```
+models/backup/expense_forecaster__2026-12-01_19-56-06__Random_Forest_Regressor.joblib
+models/backup/forecast_metadata__2026-12-01_19-56-06.json
+```
+
+Direktori itu di-`.gitignore` karena berfungsi sebagai jalur kembali lokal, bukan
+artefak sumber. Rollback dilakukan manual dengan menyalin berkas cadangan kembali
+ke `models/`.
 
 Arsitektur model utama FinMind-ML adalah **Linear Regression**. Model itu dilatih
 ulang pada dataset IDR dan disimpan sebagai artefak **kandidat**
